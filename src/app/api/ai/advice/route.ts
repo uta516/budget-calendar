@@ -13,7 +13,9 @@ import {
   type AdviceResponse,
 } from "@/lib/ai/prompts";
 import { fallbackAdvice } from "@/lib/ai/fallback";
+import { adviceMode, cheerMessage } from "@/lib/ai/cheer";
 import type { AdviceFallbackReason, AdviceResult } from "@/lib/ai/advice";
+import { getPlan, type Plan } from "@/lib/supabase/settings";
 
 /** AI での作り直しは、1人1日この回数まで（失敗した回も数える） */
 const DAILY_AI_LIMIT = 10;
@@ -30,6 +32,9 @@ function dataHash(input: AdviceInput): string {
 /**
  * POST /api/ai/advice
  * その人のホームのまとめから、先読みアドバイス（1〜2文）を返す。
+ * - 無料版（plan が free）は AI を呼ばず、決まった応援の言葉を返す（source: "cheer"、reason: "free-plan"）。
+ *   プランを読めなかったときも AI を呼ばない（reason: "error"）
+ * - 以下は有料版（paid）だけ
  * - 今日（日本時間）・同じデータなら、保存したアドバイスを使い回す（AI を呼ばない）
  * - データが変わったら AI で作り直す（1人1日10回まで。失敗も数える）
  * - AI が使えないときは、決まった文を返す（source: "fallback"）
@@ -47,6 +52,29 @@ export async function POST() {
   const now = new Date();
   const today = toJstDate(now);
 
+  // 1. プラン（#54）。無料版と、プランを読めなかったときは AI を呼ばず、応援の言葉を返す
+  //    （回数も数えず、ai_advice にも触れない。ホームのまとめも読まない）
+  let plan: Plan | null;
+  try {
+    plan = await getPlan(supabase);
+  } catch (e) {
+    console.error("[ai-advice] プランの読み込みに失敗。AI を呼ばずに応援の言葉を返します:", (e as Error).message);
+    plan = null;
+  }
+  if (adviceMode(plan) === "cheer") {
+    if (plan === "free") console.log("[ai-advice] 無料版なので AI を呼ばずに応援の言葉を返します");
+    const result: AdviceResult = {
+      advice: cheerMessage(today),
+      source: "cheer",
+      plan,
+      reason: plan === "free" ? "free-plan" : "error",
+      cached: false,
+      remainingToday: null,
+    };
+    return NextResponse.json(result);
+  }
+
+  // 2. 有料版：ここからは今までどおり
   let input: AdviceInput;
   try {
     input = toAdviceInput(await getHomeSummary(now, supabase));
@@ -60,6 +88,7 @@ export async function POST() {
     const result: AdviceResult = {
       advice: fallbackAdvice(input),
       source: "fallback",
+      plan,
       reason,
       cached: false,
       remainingToday: Math.max(0, DAILY_AI_LIMIT - used),
@@ -85,6 +114,7 @@ export async function POST() {
     const result: AdviceResult = {
       advice: saved.advice,
       source: "ai",
+      plan,
       cached: true,
       remainingToday: Math.max(0, DAILY_AI_LIMIT - used),
     };
@@ -131,6 +161,7 @@ export async function POST() {
     const result: AdviceResult = {
       advice,
       source: "ai",
+      plan,
       cached: false,
       remainingToday: Math.max(0, DAILY_AI_LIMIT - (used + 1)),
     };

@@ -70,10 +70,11 @@ import {
 } from "@/lib/supabase";
 
 const ADVICE_REASON: Record<string, string> = {
+  "free-plan": "無料版なので AI を呼ばない",
   "no-key": "サーバーに GEMINI_API_KEY が無い",
   limit: "今日の作り直しの回数（10回）を使い切った",
   timeout: "AI が10秒以内に答えなかった",
-  error: "AI の失敗・答えの形がおかしい など（ターミナルの [ai-advice] を見る）",
+  error: "AI の失敗・答えの形がおかしい・プランを読めなかった など（ターミナルの [ai-advice] を見る）",
 };
 
 const yen = (n: number) => `${n.toLocaleString()}円`;
@@ -183,6 +184,87 @@ export default function DataCheck() {
     // getAdvice は Error を投げないので try/catch は不要
     setAdvice(await getAdvice());
     setAdviceLoading(false);
+  }
+
+  // ───────── プラン（#54）：今のプラン・切りかえ・無料版と有料版で試す ─────────
+  const [currentPlan, setCurrentPlan] = useState<Plan | null>(null);
+  const [planResults, setPlanResults] = useState<Result[]>([]);
+  const [planRunning, setPlanRunning] = useState(false);
+
+  async function loadPlan() {
+    try {
+      setCurrentPlan(await getPlan());
+    } catch (e) {
+      setPlanResults([{ ok: false, label: "getPlan", detail: (e as Error).message }]);
+    }
+  }
+
+  async function switchPlan(plan: Plan) {
+    setPlanRunning(true);
+    try {
+      setCurrentPlan(await savePlan(plan));
+      setPlanResults([{ ok: true, label: `savePlan（${plan}）`, detail: plan === "paid" ? "有料版にしました（AI アドバイスが出ます）" : "無料版にしました（応援の言葉になります）" }]);
+    } catch (e) {
+      setPlanResults([{ ok: false, label: `savePlan（${plan}）`, detail: (e as Error).message }]);
+    }
+    setPlanRunning(false);
+  }
+
+  /** 無料版・有料版で getAdvice を試し、最後に元のプランに戻す */
+  async function tryPlans() {
+    setPlanRunning(true);
+    const results: Result[] = [];
+    const push = (r: Result) => {
+      results.push(r);
+      setPlanResults([...results]);
+    };
+    const describe = (r: AdviceResult) =>
+      `plan ${r.plan ?? "null"}・source ${r.source ?? "null"}・reason ${r.reason ?? "なし"}・「${r.advice ?? r.error}」`;
+
+    let original: Plan;
+    try {
+      original = await getPlan();
+      push({ ok: true, label: "getPlan（元のプラン）", detail: original });
+    } catch (e) {
+      push({ ok: false, label: "getPlan（元のプラン）", detail: (e as Error).message });
+      setPlanRunning(false);
+      return;
+    }
+
+    try {
+      await savePlan("free");
+      const free = await getAdvice();
+      const ok = free.plan === "free" && free.source === "cheer" && free.reason === "free-plan" && !!free.advice;
+      push({
+        ok,
+        label: "無料版（free）",
+        detail: ok
+          ? `AI を呼ばずに応援の言葉：${describe(free)}（ターミナルに [ai-advice] 無料版なので… が出ます）`
+          : `想定と違います：${describe(free)}`,
+      });
+
+      await savePlan("paid");
+      const paid = await getAdvice();
+      const paidOk = paid.plan === "paid" && (paid.source === "ai" || paid.source === "fallback");
+      push({
+        ok: paidOk,
+        label: "有料版（paid）",
+        detail: paidOk
+          ? `${paid.source === "ai" ? (paid.cached ? "AI（今日作ったものを使い回し）" : "AI（今作った）") : "決まった文（AI が使えなかった）"}：${describe(paid)}`
+          : `想定と違います：${describe(paid)}`,
+      });
+    } catch (e) {
+      push({ ok: false, label: "プランの切りかえ", detail: (e as Error).message });
+    } finally {
+      // 失敗しても、元のプランに戻す
+      try {
+        setCurrentPlan(await savePlan(original));
+        push({ ok: true, label: "元に戻す", detail: `${original} に戻しました` });
+      } catch (e) {
+        push({ ok: false, label: "元に戻す", detail: `戻せませんでした：${(e as Error).message}` });
+      }
+    }
+    setPlanRunning(false);
   }
 
   // 記録し忘れ・予想と実際・種類ごとの平均
@@ -902,12 +984,66 @@ export default function DataCheck() {
                 ? advice.cached
                   ? "🤖 AI（今日作ったものを使い回し）"
                   : "🤖 AI（今作った）"
-                : `📝 決まった文（理由：${ADVICE_REASON[advice.reason ?? "error"] ?? advice.reason}）`}
+                : advice.source === "cheer"
+                  ? `📣 応援の言葉（AI は呼んでいない。理由：${ADVICE_REASON[advice.reason ?? "error"] ?? advice.reason}）`
+                  : `📝 決まった文（理由：${ADVICE_REASON[advice.reason ?? "error"] ?? advice.reason}）`}
             </p>
           )}
+          {advice.plan && <p>プラン：{advice.plan === "paid" ? "有料版（paid）" : "無料版（free）"}</p>}
           {advice.remainingToday !== null && <p>今日あと {advice.remainingToday} 回作り直せます</p>}
         </div>
       )}
+
+      <h3 className="font-semibold">プラン（無料版・有料版）</h3>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        無料版（free）は AI を呼ばず、決まった応援の言葉になります。有料版（paid）だけ AI でアドバイスを作ります。
+        「無料版・有料版で試す」は、free と paid で順に getAdvice を呼び、最後に元のプランに戻します
+        （有料版は、同じ日・同じデータなら使い回すので、ふつうは AI を新しく呼びません）。
+      </p>
+      <p className="text-sm">
+        今のプラン：{currentPlan === null ? "（まだ読んでいません）" : currentPlan === "paid" ? "有料版（paid）" : "無料版（free）"}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={loadPlan}
+          disabled={planRunning}
+          className="rounded-full border border-black/[.08] px-5 py-2 disabled:opacity-50 dark:border-white/[.145]"
+        >
+          今のプランを見る
+        </button>
+        <button
+          type="button"
+          onClick={() => switchPlan("paid")}
+          disabled={planRunning}
+          className="rounded-full border border-black/[.08] px-5 py-2 disabled:opacity-50 dark:border-white/[.145]"
+        >
+          有料版にする
+        </button>
+        <button
+          type="button"
+          onClick={() => switchPlan("free")}
+          disabled={planRunning}
+          className="rounded-full border border-black/[.08] px-5 py-2 disabled:opacity-50 dark:border-white/[.145]"
+        >
+          無料版にする
+        </button>
+        <button
+          type="button"
+          onClick={tryPlans}
+          disabled={planRunning}
+          className="rounded-full bg-foreground px-5 py-2 text-background disabled:opacity-50"
+        >
+          {planRunning ? "実行中…" : "無料版・有料版で試す"}
+        </button>
+      </div>
+      <ul className="flex flex-col gap-2 text-sm">
+        {planResults.map((r, i) => (
+          <li key={i} className="break-all">
+            {r.ok ? "✅" : "❌"} <span className="font-mono font-semibold">{r.label}</span>：{r.detail}
+          </li>
+        ))}
+      </ul>
 
       <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
 
