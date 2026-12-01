@@ -18,6 +18,7 @@ function event(startsAt: string, kind: string, amount: number, id = nextId++): E
     ends_at: null,
     estimated_amount: amount,
     google_event_id: null,
+    job_id: null,
     user_id: "u",
   };
 }

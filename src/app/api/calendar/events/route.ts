@@ -6,6 +6,7 @@ import {
   type GoogleAddResult,
   type NewEventInput,
 } from "@/lib/supabase/eventInput";
+import { assertOwnJob } from "@/lib/supabase/helpers";
 import { deleteEvent as deleteGoogleEvent, insertEvent } from "../_lib/google";
 import { getAccessToken, RELOGIN_MESSAGE, toCalendarSyncError } from "../_lib/sync";
 import { calendarWriteTimeoutMs, GoogleTimeoutError, withTimeout } from "../_lib/timeout";
@@ -40,6 +41,8 @@ export async function POST(request: NextRequest) {
   let row;
   try {
     row = toEventRow(input);
+    // バイト先を付けるときは、自分のバイト先かを先に確かめる（Google に作る前に）
+    if (row.job_id) await assertOwnJob(row.job_id, supabase);
   } catch (e) {
     return errorResponse(400, (e as Error).message);
   }
