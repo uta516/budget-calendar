@@ -25,6 +25,7 @@ function errorResponse(status: number, message: string) {
  * 戻り値：
  *   同期した      { synced: true, added, updated, deleted, lastSyncedAt }
  *   30分たっていない { synced: false, reason: "recent", lastSyncedAt }
+ *   お試しの人      { synced: false, reason: "trial", added: 0, updated: 0, deleted: 0, lastSyncedAt: null }
  *   失敗         { error, needsRelogin }（401 / 500 / 502）
  */
 export async function POST() {
@@ -35,6 +36,10 @@ export async function POST() {
   } = await supabase.auth.getUser();
   if (!user) {
     return errorResponse(401, `ログインしていません。${RELOGIN_MESSAGE}`);
+  }
+  // お試し（匿名ログイン）の人は Google とつながっていないので、エラーにせず静かに飛ばす
+  if (user.is_anonymous) {
+    return NextResponse.json({ synced: false, reason: "trial", added: 0, updated: 0, deleted: 0, lastSyncedAt: null });
   }
 
   const { data: token, error } = await supabase

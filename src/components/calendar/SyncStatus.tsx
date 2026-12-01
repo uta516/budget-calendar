@@ -19,6 +19,9 @@ export default function SyncStatus({ result }: Props) {
       </p>
     );
   }
+  if (result.reason === "trial") {
+    return <p className="text-xs text-zinc-500">お試し中（Googleカレンダーとはつながっていません）</p>;
+  }
   const changed = result.added + result.updated + result.deleted;
   return (
     <p className="text-xs text-zinc-500">

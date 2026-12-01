@@ -496,7 +496,7 @@ import { getAdvice } from "@/lib/ai/advice";
   - 応援の言葉は数字の入らない5つの言葉から、日付で1つを選ぶ（同じ日は同じ言葉）。中身は `src/lib/ai/cheer.ts` で、**画面担当が自由に直してよい**
   - 以下の「使い回し」「1日10回」「決まった文」は有料版の話
 - 同じ日・同じデータなら、サーバーに保存したアドバイスを使い回す（AI を呼ばないので速い）。支出や予定が変わったときだけ作り直す
-- AI での作り直しは1人1日10回まで（失敗した回も数える）。使い切ったら、決まった文になる
+- AI での作り直しは1人1日10回まで（失敗した回も数える。お試しの人は3回で、お試しの人どうしで使い回す。下の「お試しモード」）。使い切ったら、決まった文になる
 - AI が使えないとき（鍵が無い・失敗・時間切れ・回数の上限）は、決まった文（例：「金曜にサークル飲み会（4,000円）があるので、木曜までは1日1,200円以内がおすすめです。」）を返す
 
 戻り値 `AdviceResult`：
@@ -534,6 +534,66 @@ useEffect(() => {
   - 自分の行が無いときは、設定画面で時給を一度保存すると行ができる（`plan` は `free` で入る）
   - 自分の行は `user_id` で見分ける（Authentication の Users で自分の User UID を確かめる）
 - 切りかえたら、ホームを開き直すとアドバイスが変わる
+
+## お試しモード（#60。src/lib/supabase/trial.ts）
+
+ログインせずに、見本データでアプリを使ってみるためのモードです（Supabase の匿名ログイン）。
+
+```ts
+import { startTrial, getTrialStatus, endTrial } from "@/lib/supabase";
+```
+
+| 関数 | 意味 |
+|---|---|
+| `startTrial()` | 匿名ログインし、見本データを入れる（`/api/trial/start`）。成功したらホームへ移動してよい。失敗したら日本語の Error（混んでいて断られたときは「少し待ってからもう一度」） |
+| `getTrialStatus()` | お試し中（匿名ログイン）なら `true` |
+| `endTrial()` | お試しをやめる（ログアウト）。このあと呼んだ側でログイン画面へ移動する。お試しのデータは残り、発表後にまとめて消す |
+
+- 画面：ログイン画面の「お試しで使ってみる（ログインなし）」ボタン、ホームの上の「お試し中」の印と「やめる」（`TrialBadge`）
+- **見本データ**（`src/lib/supabase/trialSeed.ts` の `buildTrialSeed(今日)`。テスト付き）：収入・固定費・カテゴリ（初期の5つ）・目標・こだわり・バイト先（カフェ・塾）・予定・支出
+  - 日付は、お試しを始めた日（日本時間）に合わせる。予定・支出はどれも今月の中。今日〜（日曜と月末の早いほう）に予定があるので、日別グラフに予定分が乗る
+  - 今月の中に今日より前の日があれば、過ぎた予定を2つ入れる（「ランチ会」は支出と結びついて予想と実際に出る。「カラオケ」は記録し忘れに出る）
+  - `/api/trial/start` がサーバーでテーブルごとにまとめて入れる。**匿名の人だけ**（ふつうのアカウントは 403）。もう入っていれば何もしない
+  - 中身は確認ページの「お試しの見本データの中身を見る」で見られる（DB には入れない）
+- **お試しの人は有料版（paid）**。AI アドバイスも見られる
+  - AI での作り直しは1人1日3回まで（ふつうは10回）
+  - お試しの人どうしで、今日・同じデータのアドバイスを使い回す（`trial_advice` テーブル）。見本データは全員同じ形なので、さわっていなければ AI を呼ぶのは最初の1人だけ
+- **お試しの人では Google を動かさない**（エラーにせず静かに飛ばす）
+  - `autoSyncCalendar()` は `{ synced: false, reason: "trial" }`（カレンダー画面は「お試し中（Googleカレンダーとはつながっていません）」と出る）
+  - `syncGoogleCalendar()` は `{ added: 0, updated: 0, deleted: 0 }`
+  - `addEvent()` は Google に入れず、`google.reason` が `"not-requested"`（予定の追加画面に知らせは出ない）
+
+### 発表の前に
+- Supabase の Authentication → Sign In / Providers で、匿名ログイン（Allow anonymous sign-ins）がオンになっていること
+- 匿名ログインの回数の上限（Authentication → Rate Limits）は、**今は360回/時**（同じ IP アドレスごと。会場の Wi-Fi はみんな同じ IP になる）。足りないときはここで上げる
+- Gemini の上限はプロジェクト全体（1分・1日の回数）。AI Studio の Rate limits で、今の数字を確かめておく。上限を超えても、決まった文になるだけで画面は壊れない
+
+### 発表のあとに（お試しのデータをまとめて消す）
+1. Supabase の Authentication → Sign In / Providers で、**匿名ログイン（Allow anonymous sign-ins）をオフにする**（新しいお試しの人が増えないように）
+2. SQL Editor で、消す前に数える（日付は、お試しを始めた日より前にする）
+
+   ```sql
+   select count(*) from auth.users
+   where is_anonymous is true and created_at >= '2026-12-01';
+   ```
+
+3. 消す（お試しの人の収入・予定・支出などは、`on delete cascade` でいっしょに消える）
+
+   ```sql
+   delete from auth.users
+   where is_anonymous is true and created_at >= '2026-12-01';
+
+   delete from trial_advice;
+   ```
+
+4. 確かめる（0件になっていること）
+
+   ```sql
+   select count(*) from auth.users where is_anonymous is true;
+   select count(*) from trial_advice;
+   ```
+
+- `is_anonymous is true` の人だけを消すので、Google でログインした人のデータは消えない
 
 ## 動作確認ページ
 

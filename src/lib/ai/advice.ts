@@ -5,7 +5,7 @@
 export type AdviceFallbackReason =
   | "free-plan" // 無料版なので AI を呼ばなかった（source は "cheer"）
   | "no-key" // サーバーに GEMINI_API_KEY が無い
-  | "limit" // 今日の作り直しの回数（10回）を使い切った
+  | "limit" // 今日の作り直しの回数（10回。お試しの人は3回）を使い切った
   | "timeout" // AI が10秒以内に答えなかった
   | "error"; // AI の失敗・答えの形がおかしい・保存の失敗・プランを読めなかったなど
 
