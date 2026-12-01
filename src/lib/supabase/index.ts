@@ -7,6 +7,8 @@ export * from "./categories";
 export * from "./expenses";
 export * from "./goals";
 export * from "./settings";
+export * from "./commitments";
+export * from "./jobs";
 export * from "./events";
 export * from "./eventActuals";
 export type { DataClient } from "./helpers";

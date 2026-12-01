@@ -51,6 +51,23 @@ import {
   type KindAverage,
   type MissedEvent,
 } from "@/lib/supabase";
+import {
+  addCommitment,
+  addJob,
+  deleteCommitment,
+  deleteJob,
+  getBigExpenseThreshold,
+  getCommitments,
+  getJobs,
+  getPlan,
+  saveBigExpenseThreshold,
+  savePlan,
+  setEventJob,
+  updateCommitment,
+  updateJob,
+  type Job,
+  type Plan,
+} from "@/lib/supabase";
 
 const ADVICE_REASON: Record<string, string> = {
   "no-key": "サーバーに GEMINI_API_KEY が無い",
@@ -507,6 +524,128 @@ export default function DataCheck() {
     const settings = await step("getSettings", getSettings);
     if (settings) await step("saveSettings（同じ値で保存）", () => saveSettings(settings));
 
+    // エラーになれば成功、のチェック
+    async function expectError(label: string, fn: () => Promise<unknown>, undo?: (v: unknown) => Promise<void>) {
+      try {
+        const value = await fn();
+        await undo?.(value);
+        push({ ok: false, label, detail: "エラーにならずに保存できてしまいました" });
+      } catch (e) {
+        push({ ok: true, label, detail: `正しくエラー：${(e as Error).message}` });
+      }
+    }
+
+    // プランと大きな出費の金額（#54・#56）：変えて読み直し、最後に元に戻す
+    const plan = await step("getPlan", () => getPlan());
+    const threshold = await step("getBigExpenseThreshold", () => getBigExpenseThreshold());
+    if (plan !== undefined && threshold !== undefined) {
+      await step("savePlan（paid）", () => savePlan("paid"));
+      await step("saveBigExpenseThreshold（20000）", () => saveBigExpenseThreshold(20000));
+      if (settings) {
+        // 時給などを保存しても、プランと大きな出費の金額は変わらない
+        await step("saveSettings のあとも残るか", async () => {
+          await saveSettings(settings);
+          const [p, t] = await Promise.all([getPlan(), getBigExpenseThreshold()]);
+          if (p !== "paid" || t !== 20000) throw new Error(`変わってしまいました：${p}・${t}`);
+          return `${p}・${yen(t)}`;
+        }, (v) => v);
+      }
+      await expectError("savePlan の入力チェック", () => savePlan("premium" as Plan));
+      await expectError("saveBigExpenseThreshold の入力チェック", () => saveBigExpenseThreshold(0));
+      await step(`元に戻す（${plan}・${yen(threshold)}）`, async () => {
+        await savePlan(plan);
+        await saveBigExpenseThreshold(threshold);
+        return "戻しました";
+      }, (v) => v);
+    }
+
+    // こだわり（#55）
+    const commitment = await step("addCommitment", () => addCommitment("テストのこだわり", 5000));
+    if (commitment) {
+      await step("updateCommitment", () => updateCommitment(commitment.id, "テストのこだわり（変更）", 6000));
+    }
+    await step("getCommitments", () => getCommitments(), count);
+    if (commitment) await step("deleteCommitment", () => deleteCommitment(commitment.id), () => "削除しました");
+
+    // 保存された予定の job_id が、付けたバイト先の id と同じかを確かめる（違えば ✗。サーバーが古いコードのままのときも見逃さない）
+    const expectJobId = (e: Event, jobId: number) => {
+      if (e.job_id !== jobId) {
+        throw new Error(`job_id が ${e.job_id ?? "null"} です（${jobId} のはず）。サーバーを起動し直したか確かめてください`);
+      }
+      return `job_id ${e.job_id}（作ったバイト先と同じ）`;
+    };
+
+    // バイト先（#58）と、予定のバイト先（アプリだけの予定で試す）
+    const job = await step("addJob", () => addJob("テストのバイト先", 1100));
+    if (job) {
+      await step("updateJob", () => updateJob(job.id, "テストのバイト先", 1200));
+      await expectError("addJob（同じ名前）", () => addJob("テストのバイト先", 1000), async (v) =>
+        deleteJob((v as Job).id),
+      );
+      await step("getJobs", () => getJobs(), count);
+
+      const shift = await step(
+        "addEvent（バイトの予定にバイト先を付ける）",
+        () =>
+          addEvent({
+            title: "テストのシフト",
+            kind: "work",
+            startsAt,
+            endsAt: `${month}-15T23:00:00+09:00`,
+            estimatedAmount: 0,
+            addToGoogle: false,
+            jobId: job.id,
+          }),
+        (e) => `id ${e.id}`,
+      );
+      // 作った予定は、確かめに失敗しても最後に消せるよう、別の行で確かめる
+      if (shift) {
+        await step("addEvent の job_id が作ったバイト先と同じか", async () => shift, (e) => expectJobId(e, job.id));
+      }
+      await expectError(
+        "addEvent（バイト以外にバイト先）",
+        () => addEvent({ title: "飲み会", kind: "drink", startsAt, estimatedAmount: 0, addToGoogle: false, jobId: job.id }),
+        async (v) => deleteEvent((v as Event).id),
+      );
+      await expectError(
+        "addEvent（存在しないバイト先）",
+        () =>
+          addEvent({ title: "シフト", kind: "work", startsAt, estimatedAmount: 0, addToGoogle: false, jobId: 2147483647 }),
+        async (v) => deleteEvent((v as Event).id),
+      );
+      if (shift) {
+        await step(
+          "updateEvent（種類をバイト以外に → バイト先が外れる）",
+          () => updateEvent(shift.id, { title: "テストのシフト", kind: "other", startsAt, estimatedAmount: 0 }),
+          (e) => {
+            if (e.job_id !== null) throw new Error(`外れていません：job_id ${e.job_id}`);
+            return "job_id null";
+          },
+        );
+        await expectError("setEventJob（バイト以外の予定）", () => setEventJob(shift.id, job.id));
+        await step(
+          "updateEvent（バイトに戻してバイト先を付ける）",
+          () => updateEvent(shift.id, { title: "テストのシフト", kind: "work", startsAt, estimatedAmount: 0, jobId: job.id }),
+          (e) => expectJobId(e, job.id),
+        );
+        await step("setEventJob（外す）", () => setEventJob(shift.id, null), (e) => `job_id ${e.job_id ?? "null"}`);
+        await step("setEventJob（付ける）", () => setEventJob(shift.id, job.id), (e) => `job_id ${e.job_id}`);
+      }
+      await step("deleteJob", () => deleteJob(job.id), () => "削除しました");
+      if (shift) {
+        await step(
+          "バイト先を消したあとの予定（予定は残り、バイト先だけ外れる）",
+          async () => (await getEvents(month)).find((e) => e.id === shift.id),
+          (e) => {
+            if (!e) throw new Error("予定まで消えてしまいました");
+            if (e.job_id !== null) throw new Error(`外れていません：job_id ${e.job_id}`);
+            return "予定は残り、job_id null";
+          },
+        );
+        await step("deleteEvent（テストのシフト）", () => deleteEvent(shift.id), () => "削除しました");
+      }
+    }
+
     setRunning(false);
   }
 
@@ -516,8 +655,9 @@ export default function DataCheck() {
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6">
       <h1 className="text-xl font-semibold">データ関数の動作確認</h1>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        ボタンを押すと、各関数を順に試します。テスト用に追加した収入・固定費・カテゴリ・支出・予定は最後に削除します。
-        目標と設定は、読んだ値をそのまま保存し直すだけです。カテゴリが0件のときは初期カテゴリが5件作られます。
+        ボタンを押すと、各関数を順に試します。テスト用に追加した収入・固定費・カテゴリ・支出・予定・こだわり・バイト先は最後に削除します。
+        目標と設定は、読んだ値をそのまま保存し直すだけです。プランと大きな出費の金額は、いったん変えてから元に戻します。
+        カテゴリが0件のときは初期カテゴリが5件作られます。
       </p>
       <button
         type="button"

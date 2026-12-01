@@ -62,12 +62,34 @@ export type Database = {
         }
         Relationships: []
       }
+      commitments: {
+        Row: {
+          id: number
+          monthly_amount: number
+          name: string
+          user_id: string
+        }
+        Insert: {
+          id?: never
+          monthly_amount: number
+          name: string
+          user_id: string
+        }
+        Update: {
+          id?: never
+          monthly_amount?: number
+          name?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       events: {
         Row: {
           ends_at: string | null
           estimated_amount: number
           google_event_id: string | null
           id: number
+          job_id: number | null
           kind: string
           starts_at: string
           title: string
@@ -78,6 +100,7 @@ export type Database = {
           estimated_amount?: number
           google_event_id?: string | null
           id?: never
+          job_id?: number | null
           kind: string
           starts_at: string
           title: string
@@ -88,12 +111,21 @@ export type Database = {
           estimated_amount?: number
           google_event_id?: string | null
           id?: never
+          job_id?: number | null
           kind?: string
           starts_at?: string
           title?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "events_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       expenses: {
         Row: {
@@ -230,23 +262,50 @@ export type Database = {
         }
         Relationships: []
       }
-      settings: {
+      jobs: {
         Row: {
-          holiday_bonus: number
           hourly_wage: number
-          night_rate: number
+          id: number
+          name: string
           user_id: string
         }
         Insert: {
-          holiday_bonus?: number
-          hourly_wage?: number
-          night_rate?: number
+          hourly_wage: number
+          id?: never
+          name: string
           user_id: string
         }
         Update: {
+          hourly_wage?: number
+          id?: never
+          name?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      settings: {
+        Row: {
+          big_expense_threshold: number
+          holiday_bonus: number
+          hourly_wage: number
+          night_rate: number
+          plan: string
+          user_id: string
+        }
+        Insert: {
+          big_expense_threshold?: number
           holiday_bonus?: number
           hourly_wage?: number
           night_rate?: number
+          plan?: string
+          user_id: string
+        }
+        Update: {
+          big_expense_threshold?: number
+          holiday_bonus?: number
+          hourly_wage?: number
+          night_rate?: number
+          plan?: string
           user_id?: string
         }
         Relationships: []

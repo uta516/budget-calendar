@@ -47,6 +47,20 @@ export async function assertOwnEvent(eventId: number, client?: DataClient): Prom
   if (!data) throw new Error("結びつける予定が見つかりませんでした");
 }
 
+/**
+ * バイト先が自分のものかを確かめる（assertOwnEvent と同じ考え方）。
+ * 予定に job_id を付ける前に使う（外部キーの確認は RLS を通らないので、他人のバイト先の id でも付けられてしまうため）
+ */
+export async function assertOwnJob(jobId: number, client?: DataClient): Promise<void> {
+  const { data, error } = await getSupabase(client)
+    .from("jobs")
+    .select("id")
+    .eq("id", jobId)
+    .maybeSingle();
+  if (error) fail("バイト先の読み込みに失敗しました", error);
+  if (!data) throw new Error("バイト先が見つかりませんでした");
+}
+
 /** update / delete の結果が0件なら Error を投げる */
 export function assertFound<T>(rows: T[] | null): T {
   if (!rows || rows.length === 0) {

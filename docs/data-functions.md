@@ -40,15 +40,28 @@ Supabase のデータを読み書きする関数です。中身は `src/lib/supa
 | 目標 | `getGoal()` | 目標。まだ無ければ `null` |
 | | `saveGoal({ name, targetAmount, months, savedAmount })` | 保存した目標（1人1つ。無ければ作成、あれば更新） |
 | 設定 | `getSettings()` | `{ hourlyWage, nightRate, holidayBonus }`。まだ無ければ初期値（1100・1.25・0） |
-| | `saveSettings({ hourlyWage, nightRate, holidayBonus })` | 保存した設定 |
+| | `saveSettings({ hourlyWage, nightRate, holidayBonus })` | 保存した設定（プランと大きな出費の金額は変えない） |
+| プラン | `getPlan()` | `"free"`（無料版）か `"paid"`（有料版）。まだ無ければ `"free"` |
+| | `savePlan(plan)` | 保存したプラン。`"free"`・`"paid"` 以外は Error。本当の支払いは無く、切りかえるだけ |
+| 大きな出費の金額 | `getBigExpenseThreshold()` | 円の整数。まだ無ければ `10000` |
+| | `saveBigExpenseThreshold(amount)` | 保存した金額。1以上の整数（円）でなければ Error |
+| こだわり | `getCommitments()` | こだわり（外せない出費）の配列（登録した順） |
+| | `addCommitment(name, monthlyAmount)` | 追加したこだわり。`monthlyAmount` は月にだいたいいくら（0円以上） |
+| | `updateCommitment(id, name, monthlyAmount)` | 変更したこだわり |
+| | `deleteCommitment(id)` | なし |
+| バイト先 | `getJobs()` | バイト先の配列（登録した順。いちばん上が「最初に登録したバイト先」） |
+| | `addJob(name, hourlyWage)` | 追加したバイト先。同じ名前がもうあれば「同じ名前のバイト先がもうあります」の Error |
+| | `updateJob(id, name, hourlyWage)` | 変更したバイト先（ほかと同じ名前にすると上と同じ Error） |
+| | `deleteJob(id)` | なし（そのバイト先が付いていた予定は残り、バイト先だけ外れる） |
+| | `setEventJob(eventId, jobId)` | 変更した予定。保存してある予定にバイト先を付ける（`null` で外す）。Google から来たバイトの予定などに使う。Google には何も送らない |
 | 予定 | `getEvents(month)` | その月（日本時間）に始まる予定の配列（開始日時の早い順）。`month` は `"2026-11"` の形 |
-| | `addEvent({ title, kind, startsAt, endsAt?, estimatedAmount, addToGoogle? })` | 追加した予定 ＋ `google: { added, reason?, message? }`。`addToGoogle` を省略したら true で、**Googleカレンダーにも追加する**。Google に追加できなかったときも Error は投げず、アプリにだけ保存する |
-| | `updateEvent(id, { title, kind, startsAt, endsAt?, estimatedAmount })` | 変更した予定。Google とつながっている予定は **Googleカレンダーも変わる** |
+| | `addEvent({ title, kind, startsAt, endsAt?, estimatedAmount, addToGoogle?, jobId? })` | 追加した予定 ＋ `google: { added, reason?, message? }`。`addToGoogle` を省略したら true で、**Googleカレンダーにも追加する**。Google に追加できなかったときも Error は投げず、アプリにだけ保存する |
+| | `updateEvent(id, { title, kind, startsAt, endsAt?, estimatedAmount, jobId? })` | 変更した予定。Google とつながっている予定は **Googleカレンダーも変わる** |
 | | `deleteEvent(id)` | なし。Google とつながっている予定は **本物の Googleカレンダーからも消える**（その予定に結びついた支出は残り、結びつきだけ外れる） |
 | | `syncGoogleCalendar(month)` | `{ added, updated, deleted }`。Googleカレンダーのその月の予定をアプリに同期する（手動の同期。「今すぐ同期」ボタンなど） |
 | | `autoSyncCalendar()` | `{ synced, reason?, added, updated, deleted, lastSyncedAt, error?, needsRelogin? }`。前の自動同期から30分以上たっていれば、今月と来月を同期する。**Error を投げない** |
 
-型も import できます：`Income`、`FixedCost`、`Category`、`Expense`、`Goal`、`Settings`、`Event`、`EventKind`、`SyncResult`、`AutoSyncResult`、`NewEventInput`、`AddEventResult`、`GoogleAddResult`、`MissedEvent`、`EventActual`、`ActualsSummary`、`EventActualsResult`、`KindAverage`。
+型も import できます：`Income`、`FixedCost`、`Category`、`Expense`、`Goal`、`Settings`、`Plan`、`Commitment`、`Job`、`Event`、`EventKind`、`SyncResult`、`AutoSyncResult`、`NewEventInput`、`AddEventResult`、`GoogleAddResult`、`MissedEvent`、`EventActual`、`ActualsSummary`、`EventActualsResult`、`KindAverage`。
 
 ### 予定について
 
@@ -169,6 +182,51 @@ await saveGoal({ name: "春休みの旅行資金", targetAmount: 30000, months: 
 const settings = await getSettings(); // 無ければ { hourlyWage: 1100, nightRate: 1.25, holidayBonus: 0 }
 await saveSettings({ ...settings, hourlyWage: 1200 });
 ```
+
+### プラン・大きな出費の金額（#54・#56）
+
+```ts
+const plan = await getPlan();            // "free" か "paid"。無ければ "free"
+await savePlan("paid");                  // 設定の切りかえスイッチ（本当の支払いは無い）
+
+const threshold = await getBigExpenseThreshold(); // 無ければ 10000
+await saveBigExpenseThreshold(15000);             // 1以上の整数（円）
+```
+
+- 時給などの `getSettings` / `saveSettings` とは別の関数。`saveSettings` を呼んでも、プランと大きな出費の金額は変わらない（逆も同じ）
+- **まだ何にもつないでいない**：無料版で AI を止める処理（#54）、大きな出費でアドバイスを作り直す処理（#56）は、別の PR で入れる
+
+### こだわり（#55）
+
+```ts
+const commitments = await getCommitments();     // [{ id, name, monthly_amount, user_id }, ...]
+await addCommitment("推し活", 5000);            // 月にだいたい 5,000円
+await updateCommitment(id, "推し活", 6000);
+await deleteCommitment(id);
+```
+
+- こだわりの金額は**予算から引かない**。AI に「削らない出費」として伝えるだけ（AI に渡す処理は計算担当・別の PR）
+
+### バイト先（#58）
+
+```ts
+const jobs = await getJobs();                   // [{ id, name, hourly_wage, user_id }, ...]（登録した順）
+const cafe = await addJob("カフェ", 1100);
+await updateJob(cafe.id, "カフェ", 1150);
+await deleteJob(cafe.id);                       // 付いていた予定は残り、バイト先だけ外れる
+
+// 予定にバイト先を付ける（バイト＝work の予定だけ）
+await addEvent({ title: "カフェ", kind: "work", startsAt, endsAt, estimatedAmount: 0, jobId: cafe.id });
+await updateEvent(id, { title, kind: "work", startsAt, endsAt, estimatedAmount: 0, jobId: cafe.id });
+await setEventJob(eventId, cafe.id);            // 保存してある予定（Google から来た予定など）に付ける。null で外す
+```
+
+- 予定の `job_id` に、付いているバイト先の id が入る（無ければ null）
+- バイト以外の予定にバイト先を付けると「バイト先はバイトの予定にだけ付けられます」の Error
+- `updateEvent` で種類をバイト以外にすると、バイト先は自動で外れる。`jobId` を省略すると、今のバイト先のまま
+- 自分のバイト先でない（存在しない）id を付けると「バイト先が見つかりませんでした」の Error
+- **まだ何にもつないでいない**：Google のバイトの予定に自動でバイト先を付ける処理と、収入の見込みの計算（#58）は、別の PR で入れる
+- settings の時給・深夜の倍率・休日手当（`getSettings`）は、今の設定画面が使っているので残してある。消すかは #58 の中で決める
 
 ### 予定
 

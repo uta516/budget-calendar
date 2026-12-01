@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { oneHourLater, toEventRow, type EventInput } from "@/lib/supabase/eventInput";
+import { assertOwnJob } from "@/lib/supabase/helpers";
 import { deleteEvent as deleteGoogleEvent, patchEvent } from "../../_lib/google";
 import { getAccessToken, RELOGIN_MESSAGE, toCalendarSyncError } from "../../_lib/sync";
 import { calendarWriteTimeoutMs, GoogleTimeoutError, withTimeout } from "../../_lib/timeout";
@@ -70,6 +71,8 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/calend
   let row;
   try {
     row = toEventRow(input);
+    // バイト先を付けるときは、自分のバイト先かを先に確かめる（Google を変える前に）
+    if (row.job_id) await assertOwnJob(row.job_id, supabase);
   } catch (e) {
     return errorResponse(400, (e as Error).message);
   }

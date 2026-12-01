@@ -1,6 +1,6 @@
 // 予定の入力の形とチェック（ブラウザ・サーバーのどちらからも使う。Supabase には触らない）
 
-import { assertYen, requireName } from "./validate";
+import { assertId, assertYen, requireName } from "./validate";
 
 /** 予定の種類 */
 export const EVENT_KINDS = [
@@ -23,6 +23,11 @@ export type EventInput = {
   endsAt?: string | null;
   /** 予想金額（円の整数） */
   estimatedAmount: number;
+  /**
+   * バイト先の id（getJobs の id）。バイト（work）の予定にだけ付けられる（ほかの種類に付けると Error）。
+   * null で外す。省略したら、追加なら付けない・変更なら今のまま。種類をバイト以外にすると自動で外れる
+   */
+  jobId?: number | null;
 };
 
 /** addEvent の入力。addToGoogle を省略したら true（Googleカレンダーにも追加する） */
@@ -49,6 +54,8 @@ export type EventRow = {
   starts_at: string;
   ends_at: string | null;
   estimated_amount: number;
+  /** バイト先。キーが無いときは変えない（追加なら空のまま） */
+  job_id?: number | null;
 };
 
 function assertKind(kind: unknown): asserts kind is EventKind {
@@ -78,13 +85,28 @@ export function toEventRow(input: EventInput): EventRow {
       throw new Error("終了日時は開始日時より後にしてください");
     }
   }
-  return {
+  const row: EventRow = {
     title: trimmed,
     kind,
     starts_at: startsAt,
     ends_at: endsAt ?? null,
     estimated_amount: estimatedAmount,
   };
+
+  // バイト先：バイト（work）の予定にだけ付けられる
+  const { jobId } = input;
+  if (jobId !== undefined && jobId !== null) {
+    assertId(jobId, "バイト先");
+    if (kind !== "work") {
+      throw new Error("バイト先はバイトの予定にだけ付けられます");
+    }
+  }
+  if (kind !== "work") {
+    row.job_id = null; // 種類をバイト以外にしたら、バイト先は自動で外す
+  } else if (jobId !== undefined) {
+    row.job_id = jobId; // 省略したら入れない（追加なら空、変更なら今のまま）
+  }
+  return row;
 }
 
 /** 終了日時が無い予定を Google に送るときの終了（開始の1時間後） */
