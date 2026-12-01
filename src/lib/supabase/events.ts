@@ -128,8 +128,11 @@ export async function syncGoogleCalendar(month: string): Promise<SyncResult> {
 export type AutoSyncResult = {
   /** 今回、同期したか */
   synced: boolean;
-  /** 同期しなかった理由。"recent"＝前の同期から30分たっていない、"error"＝失敗した */
-  reason?: "recent" | "error";
+  /**
+   * 同期しなかった理由。"recent"＝前の同期から30分たっていない、"error"＝失敗した、
+   * "trial"＝お試しの人（Google とつながっていないので同期しない。エラーではない）
+   */
+  reason?: "recent" | "error" | "trial";
   added: number;
   updated: number;
   deleted: number;

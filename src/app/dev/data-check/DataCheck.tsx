@@ -41,6 +41,7 @@ import {
 } from "@/lib/summary";
 
 import { clearDemoData, seedDemoData } from "./seed";
+import { buildTrialSeed, type TrialSeed } from "@/lib/supabase/trialSeed";
 import { getAdvice, type AdviceResult } from "@/lib/ai/advice";
 import {
   getEventActuals,
@@ -72,7 +73,7 @@ import {
 const ADVICE_REASON: Record<string, string> = {
   "free-plan": "無料版なので AI を呼ばない",
   "no-key": "サーバーに GEMINI_API_KEY が無い",
-  limit: "今日の作り直しの回数（10回）を使い切った",
+  limit: "今日の作り直しの回数（10回。お試しの人は3回）を使い切った",
   timeout: "AI が10秒以内に答えなかった",
   error: "AI の失敗・答えの形がおかしい・プランを読めなかった など（ターミナルの [ai-advice] を見る）",
 };
@@ -104,6 +105,11 @@ function formatDateTime(iso: string): string {
 function thisMonth(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** 日本時間の今日 "2026-12-01" */
+function thisDay(): string {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 }
 
 export default function DataCheck() {
@@ -177,6 +183,30 @@ export default function DataCheck() {
 
   const [adviceLoading, setAdviceLoading] = useState(false);
   const [advice, setAdvice] = useState<AdviceResult | null>(null);
+
+  // ───────── お試しモード（#60） ─────────
+  const [trialPreview, setTrialPreview] = useState<TrialSeed | null>(null);
+  const [trialStartResult, setTrialStartResult] = useState<string | null>(null);
+
+  /** ふつうのアカウントでは 403 で断られれば成功（本物のデータに見本を入れないため） */
+  async function tryTrialStart() {
+    setTrialStartResult("確かめ中…");
+    try {
+      const res = await fetch("/api/trial/start", { method: "POST" });
+      const body = (await res.json().catch(() => null)) as { error?: string; seeded?: boolean; reason?: string } | null;
+      if (res.status === 403) {
+        setTrialStartResult(`✅ 正しく断られました（403）：${body?.error}`);
+      } else if (res.ok) {
+        setTrialStartResult(
+          `⚠ お試しの人として入れました：${body?.seeded ? "見本データを入れました" : "もう入っていました"}（お試し中のアカウントで開いています）`,
+        );
+      } else {
+        setTrialStartResult(`❌ ${res.status}：${body?.error ?? "失敗しました"}`);
+      }
+    } catch {
+      setTrialStartResult("❌ 通信エラー");
+    }
+  }
 
   async function tryAdvice() {
     setAdviceLoading(true);
@@ -948,6 +978,76 @@ export default function DataCheck() {
             ))}
           </ul>
         </>
+      )}
+
+      <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
+
+      <h2 className="text-lg font-semibold">お試しモード（#60）</h2>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        お試しの見本データの中身（今日に合わせて作ったもの）を、DB には入れずに見られます。
+        本物のお試しは、ログアウトしてからログイン画面の「お試しで使ってみる」で試します。
+        「お試しを始める API を試す」は、ふつうのアカウントでは断られれば成功です（本物のデータを消したり混ぜたりしないため）。
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setTrialPreview(buildTrialSeed(thisDay()))}
+          className="rounded-full border border-black/[.08] px-5 py-2 dark:border-white/[.145]"
+        >
+          お試しの見本データの中身を見る
+        </button>
+        <button
+          type="button"
+          onClick={tryTrialStart}
+          className="rounded-full border border-black/[.08] px-5 py-2 dark:border-white/[.145]"
+        >
+          お試しを始める API を試す
+        </button>
+      </div>
+      {trialStartResult && <p className="text-sm">{trialStartResult}</p>}
+      {trialPreview && (
+        <section className="flex flex-col gap-2 text-sm">
+          <p>
+            収入 {trialPreview.incomes.length}件・固定費 {trialPreview.fixedCosts.length}件・カテゴリ {trialPreview.categories.length}件・
+            こだわり {trialPreview.commitments.map((c) => c.name).join("・")}・バイト先{" "}
+            {trialPreview.jobs.map((j) => `${j.name}（時給${yen(j.hourlyWage)}）`).join("・")}・目標「{trialPreview.goal.name}」
+          </p>
+          <table className="w-full text-left">
+            <thead>
+              <tr>
+                <th>予定</th><th>日時</th><th>種類</th><th>予想</th><th>バイト先</th>
+              </tr>
+            </thead>
+            <tbody>
+              {trialPreview.events.map((e) => (
+                <tr key={e.key}>
+                  <td>{e.title}</td>
+                  <td>{formatDateTime(e.startsAt)}</td>
+                  <td>{e.kind}</td>
+                  <td>{yen(e.estimatedAmount)}</td>
+                  <td>{e.jobName ?? "−"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <table className="w-full text-left">
+            <thead>
+              <tr>
+                <th>支出の日付</th><th>カテゴリ</th><th>金額</th><th>結びつく予定</th>
+              </tr>
+            </thead>
+            <tbody>
+              {trialPreview.expenses.map((x, i) => (
+                <tr key={i}>
+                  <td>{x.spentOn}</td>
+                  <td>{x.category}</td>
+                  <td>{yen(x.amount)}</td>
+                  <td>{x.eventKey ? trialPreview.events.find((e) => e.key === x.eventKey)?.title : "−"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
       )}
 
       <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />

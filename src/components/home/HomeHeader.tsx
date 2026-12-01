@@ -1,4 +1,5 @@
 import Link from "next/link";
+import TrialBadge from "./TrialBadge";
 
 type Props = {
   /** "2026-11-12" */
@@ -18,6 +19,7 @@ export default function HomeHeader({ today, weekday }: Props) {
           {Number(m)}月{Number(d)}日（{weekday}）
         </p>
         <h1 className="mt-1 text-2xl font-bold">今週のお金</h1>
+        <TrialBadge />
       </div>
       <Link
         href="/settings"

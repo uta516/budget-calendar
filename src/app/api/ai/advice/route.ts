@@ -20,6 +20,9 @@ import { getPlan, type Plan } from "@/lib/supabase/settings";
 /** AI での作り直しは、1人1日この回数まで（失敗した回も数える） */
 const DAILY_AI_LIMIT = 10;
 
+/** お試し（匿名ログイン）の人は、1人1日この回数まで（何十人も触ったときに Gemini の上限に届かないように） */
+const TRIAL_DAILY_AI_LIMIT = 3;
+
 function errorResponse(status: number, message: string) {
   return NextResponse.json({ error: message, needsRelogin: status === 401 }, { status });
 }
@@ -37,6 +40,8 @@ function dataHash(input: AdviceInput): string {
  * - 以下は有料版（paid）だけ
  * - 今日（日本時間）・同じデータなら、保存したアドバイスを使い回す（AI を呼ばない）
  * - データが変わったら AI で作り直す（1人1日10回まで。失敗も数える）
+ * - お試し（匿名ログイン）の人は1人1日3回まで。ほかのお試しの人が今日・同じデータで作ったアドバイス（trial_advice）があれば、
+ *   AI を呼ばずに使い回す（お試しの見本データは全員同じ形なので、何十人いても AI を呼ぶ回数が少なくて済む）
  * - AI が使えないときは、決まった文を返す（source: "fallback"）
  * 戻り値：AdviceResult（src/lib/ai/advice.ts）
  */
@@ -74,7 +79,9 @@ export async function POST() {
     return NextResponse.json(result);
   }
 
-  // 2. 有料版：ここからは今までどおり
+  // 2. 有料版：ここからは今までどおり（お試しの人は、回数を少なくし、お試しの人どうしで使い回す）
+  const isTrial = user.is_anonymous === true;
+  const limit = isTrial ? TRIAL_DAILY_AI_LIMIT : DAILY_AI_LIMIT;
   let input: AdviceInput;
   try {
     input = toAdviceInput(await getHomeSummary(now, supabase));
@@ -91,7 +98,7 @@ export async function POST() {
       plan,
       reason,
       cached: false,
-      remainingToday: Math.max(0, DAILY_AI_LIMIT - used),
+      remainingToday: Math.max(0, limit - used),
     };
     return NextResponse.json(result);
   };
@@ -106,7 +113,7 @@ export async function POST() {
   if (readError) {
     // 回数を確かめられないときは、AI を呼ばない（使いすぎ防止）
     console.error("[ai-advice] ai_advice の読み込みに失敗:", readError.message);
-    return fallback("error", DAILY_AI_LIMIT);
+    return fallback("error", limit);
   }
 
   const used = saved?.ai_count ?? 0;
@@ -116,13 +123,37 @@ export async function POST() {
       source: "ai",
       plan,
       cached: true,
-      remainingToday: Math.max(0, DAILY_AI_LIMIT - used),
+      remainingToday: Math.max(0, limit - used),
     };
     return NextResponse.json(result);
   }
 
+  // お試しの人：ほかのお試しの人が、今日・同じデータで作ったアドバイスがあれば使い回す（AI を呼ばない・回数も数えない）
+  if (isTrial) {
+    const { data: shared, error: sharedError } = await supabase
+      .from("trial_advice")
+      .select("advice")
+      .eq("advice_date", today)
+      .eq("data_hash", hash)
+      .maybeSingle();
+    if (sharedError) {
+      // 読めなくても止めない（ふつうに AI で作る）
+      console.error("[ai-advice] trial_advice の読み込みに失敗:", sharedError.message);
+    } else if (shared) {
+      console.log("[ai-advice] お試しの人どうしで使い回します（AI は呼びません）");
+      const result: AdviceResult = {
+        advice: shared.advice,
+        source: "ai",
+        plan,
+        cached: true,
+        remainingToday: Math.max(0, limit - used),
+      };
+      return NextResponse.json(result);
+    }
+  }
+
   if (!hasGeminiKey()) return fallback("no-key", used);
-  if (used >= DAILY_AI_LIMIT) return fallback("limit", used);
+  if (used >= limit) return fallback("limit", used);
 
   // AI を呼ぶ前に回数を数える（失敗した回も数える）。advice と data_hash はそのまま残る
   const { error: countError } = await supabase
@@ -157,13 +188,20 @@ export async function POST() {
       // 保存できなくても、今回のアドバイスは返す（次回また作り直しになる）
       console.error("[ai-advice] アドバイスの保存に失敗:", saveError.message);
     }
+    if (isTrial) {
+      // ほかのお試しの人も使い回せるように入れる（同じ日・同じデータがもうあれば、先に入れたほうを残す）
+      const { error: shareError } = await supabase
+        .from("trial_advice")
+        .upsert({ advice_date: today, data_hash: hash, advice }, { onConflict: "advice_date,data_hash", ignoreDuplicates: true });
+      if (shareError) console.error("[ai-advice] trial_advice の保存に失敗:", shareError.message);
+    }
 
     const result: AdviceResult = {
       advice,
       source: "ai",
       plan,
       cached: false,
-      remainingToday: Math.max(0, DAILY_AI_LIMIT - (used + 1)),
+      remainingToday: Math.max(0, limit - (used + 1)),
     };
     return NextResponse.json(result);
   } catch (e) {

@@ -9,6 +9,7 @@ export * from "./goals";
 export * from "./settings";
 export * from "./commitments";
 export * from "./jobs";
+export * from "./trial";
 export * from "./events";
 export * from "./eventActuals";
 export type { DataClient } from "./helpers";

@@ -23,6 +23,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           advice?: string | null
           advice_date: string
@@ -48,6 +49,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: never
           monthly_budget?: number
@@ -69,6 +71,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: never
           monthly_amount: number
@@ -95,6 +98,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           ends_at?: string | null
           estimated_amount?: number
@@ -136,6 +140,7 @@ export type Database = {
           spent_on: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           category_id?: number | null
@@ -176,6 +181,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           id?: never
@@ -199,6 +205,7 @@ export type Database = {
           target_amount: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: never
           months: number
@@ -225,6 +232,7 @@ export type Database = {
           refresh_token: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           access_token: string
           expires_at: string
@@ -248,6 +256,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           id?: never
@@ -269,6 +278,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           hourly_wage: number
           id?: never
@@ -292,6 +302,7 @@ export type Database = {
           plan: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           big_expense_threshold?: number
           holiday_bonus?: number
@@ -307,6 +318,28 @@ export type Database = {
           night_rate?: number
           plan?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      trial_advice: {
+        Row: {
+          advice: string
+          advice_date: string
+          created_at: string
+          data_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          advice: string
+          advice_date: string
+          created_at?: string
+          data_hash: string
+        }
+        Update: {
+          advice?: string
+          advice_date?: string
+          created_at?: string
+          data_hash?: string
         }
         Relationships: []
       }

@@ -26,6 +26,10 @@ export async function POST(request: NextRequest) {
   if (!user) {
     return errorResponse(401, `ログインしていません。${RELOGIN_MESSAGE}`);
   }
+  // お試し（匿名ログイン）の人は Google とつながっていないので、エラーにせず何もしない
+  if (user.is_anonymous) {
+    return NextResponse.json({ added: 0, updated: 0, deleted: 0 });
+  }
 
   const body = (await request.json().catch(() => null)) as {
     month?: unknown;

@@ -52,7 +52,9 @@ export async function POST(request: NextRequest) {
   let accessToken: string | null = null;
   let google: GoogleAddResult = { added: false, reason: "not-requested" };
   const timeoutMs = calendarWriteTimeoutMs();
-  if (input.addToGoogle !== false) {
+  // お試し（匿名ログイン）の人は Google とつながっていないので、Google には入れない。
+  // 画面に知らせが出ないよう、addToGoogle: false と同じ "not-requested" にする
+  if (input.addToGoogle !== false && !user.is_anonymous) {
     try {
       // 終了日時が無い予定は、開始の1時間後を終了にする（DB にも同じ値を入れ、次の同期で「更新」にならないように）
       const endsAt = row.ends_at ?? oneHourLater(row.starts_at);
