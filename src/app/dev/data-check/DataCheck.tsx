@@ -264,7 +264,7 @@ export default function DataCheck() {
 
     try {
       if ((await getPlan()) !== "paid") {
-        push({ ok: false, label: "プラン", detail: "無料版です。上の「有料版にする」を押してから試してください" });
+        push({ ok: false, label: "プラン", detail: "無料版です。下の「有料版にする」を押してから試してください" });
         return;
       }
       const threshold = await getBigExpenseThreshold();
@@ -309,6 +309,55 @@ export default function DataCheck() {
       // 足した支出が残っていれば消す
       for (const id of added) await deleteExpense(id).catch(() => {});
       setBigRunning(false);
+    }
+  }
+
+  // ───────── こだわりで作り直すか（#55） ─────────
+  const [commitmentResults, setCommitmentResults] = useState<Result[]>([]);
+  const [commitmentRunning, setCommitmentRunning] = useState(false);
+
+  async function tryCommitmentChange() {
+    setCommitmentRunning(true);
+    const results: Result[] = [];
+    const push = (r: Result) => {
+      results.push(r);
+      setCommitmentResults([...results]);
+    };
+    const made = (r: AdviceResult) =>
+      r.source !== "ai" ? `決まった文（${r.reason}）` : r.cached ? "使い回し" : "作り直し（AI を呼んだ）";
+    let addedId: number | null = null;
+
+    try {
+      if ((await getPlan()) !== "paid") {
+        push({ ok: false, label: "プラン", detail: "無料版です。下の「有料版にする」を押してから試してください" });
+        return;
+      }
+      const base = await getAdvice();
+      push({ ok: base.source === "ai", label: "今のアドバイス", detail: made(base) });
+
+      const added = await addCommitment("テストのこだわり", 3000);
+      addedId = added.id;
+      const a1 = await getAdvice();
+      push({
+        ok: a1.source === "ai" && !a1.cached,
+        label: "こだわり「テストのこだわり（月3,000円）」を足す",
+        detail: `${made(a1)}（作り直しになれば成功）`,
+      });
+
+      await deleteCommitment(added.id);
+      addedId = null;
+      const a2 = await getAdvice();
+      push({
+        ok: a2.source === "ai" && !a2.cached,
+        label: "足したこだわりを消す",
+        detail: `${made(a2)}（こだわりが変わったので、作り直しになれば成功）`,
+      });
+    } catch (e) {
+      push({ ok: false, label: "途中で失敗", detail: (e as Error).message });
+    } finally {
+      // 足したこだわりが残っていれば消す
+      if (addedId !== null) await deleteCommitment(addedId).catch(() => {});
+      setCommitmentRunning(false);
     }
   }
 
@@ -1188,6 +1237,28 @@ export default function DataCheck() {
       </button>
       <ul className="flex flex-col gap-2 text-sm">
         {bigResults.map((r, i) => (
+          <li key={i} className="break-all">
+            {r.ok ? "✅" : "❌"} <span className="font-mono font-semibold">{r.label}</span>：{r.detail}
+          </li>
+        ))}
+      </ul>
+
+      <h3 className="font-semibold">こだわりで作り直すか（#55）</h3>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        有料版（またはお試し）で試します。今のアドバイスを読んでから、こだわり「テストのこだわり（月3,000円）」を足して作り直しになること、
+        消して作り直しになることを順に確かめ、足したこだわりは最後に消します。<strong>本物の AI を2回使います</strong>
+        （今日のアドバイスがまだ無いときは、最初にもう1回）。先にホームを開いておくと、最初の1回は使い回しになります。
+      </p>
+      <button
+        type="button"
+        onClick={tryCommitmentChange}
+        disabled={commitmentRunning}
+        className="self-start rounded-full bg-foreground px-5 py-2 text-background disabled:opacity-50"
+      >
+        {commitmentRunning ? "実行中…" : "こだわりで作り直すか試す"}
+      </button>
+      <ul className="flex flex-col gap-2 text-sm">
+        {commitmentResults.map((r, i) => (
           <li key={i} className="break-all">
             {r.ok ? "✅" : "❌"} <span className="font-mono font-semibold">{r.label}</span>：{r.detail}
           </li>
