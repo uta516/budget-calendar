@@ -146,8 +146,8 @@ describe("toAdviceInput", () => {
 });
 
 describe("PROMPT_VERSION", () => {
-  it("名前付き定数として初期値1を公開する", () => {
-    expect(PROMPT_VERSION).toBe(1);
+  it("具体的な先読み指示の版番号2を公開する", () => {
+    expect(PROMPT_VERSION).toBe(2);
   });
 
   it("版番号はAPIの指紋用であり、AdviceInputには追加しない", () => {
@@ -170,6 +170,58 @@ describe("PROMPT_VERSION", () => {
 });
 
 describe("buildAdvicePrompt", () => {
+  it("入力にある近い予定名を必須にし、日付と同日内の優先順位を指示する", () => {
+    const input = toAdviceInput(homeSummary(), extras());
+    const { system, prompt } = buildAdvicePrompt(input);
+    expect(system).toMatch(/upcomingEvents を基本に.*bigExpenses.*「予定」/);
+    expect(system).toMatch(/today 以降の予定があれば.*名前を少なくとも1つ/);
+    expect(system).toMatch(/日付が近いものを優先し、同じ日なら入力順/);
+    expect(system).toMatch(/予定名を短くする場合も、どの予定か分かる/);
+    expect(promptData(prompt)).toMatchObject({ upcomingEvents: [{ title: "飲み会", date: "2026-12-04" }] });
+  });
+
+  it("予定がない場合は言及を必須にせず、支出を未来の予定にしない", () => {
+    const summary = { ...homeSummary(), upcomingEvents: [] };
+    const input = toAdviceInput(summary, { bigExpenses: [extras().bigExpenses[1]] });
+    const { system, prompt } = buildAdvicePrompt(input);
+    expect(system).toMatch(/これからの予定がない場合は予定への言及を必須にせず/);
+    expect(system).toMatch(/存在しない予定や日付を作らない/);
+    expect(system).toMatch(/today より前の予定や bigExpenses の「支出」は、これからの予定として扱わない/);
+    expect(promptData(prompt)).toMatchObject({ upcomingEvents: [], bigExpenses: [{ type: "支出" }] });
+  });
+
+  it("こだわり名と維持する方針を必須にし、確保済みとは断定させない", () => {
+    const { system, prompt } = buildAdvicePrompt(toAdviceInput(homeSummary(), extras()));
+    expect(system).toMatch(/commitments がある場合.*少なくとも1つのこだわりの名前に触れ/);
+    expect(system).toMatch(/維持する方針を示し/);
+    expect(system).toMatch(/実際に予算を確保・取り分け済みだとは断定しない/);
+    expect(promptData(prompt)).toMatchObject({ commitments: [{ name: "推し活", monthlyAmount: 5000 }] });
+  });
+
+  it("予定・こだわりなしでも行動を提案し、存在しないこだわりを補わない", () => {
+    const input = toAdviceInput({ ...homeSummary(), upcomingEvents: [] });
+    const { system, prompt } = buildAdvicePrompt(input);
+    expect(system).toMatch(/予定やこだわりの有無にかかわらず、今日できる具体的な行動を1つ/);
+    expect(system).toMatch(/commitments が空なら、こだわりがあるかのように話さない/);
+    expect(promptData(prompt)).toMatchObject({ upcomingEvents: [], bigExpenses: [], commitments: [] });
+  });
+
+  it("今日の行動を備えや調整につなげ、抽象的な応援だけで終わらせない", () => {
+    const { system } = buildAdvicePrompt(toAdviceInput(homeSummary()));
+    expect(system).toMatch(/抽象的な応援だけで終わらず/);
+    expect(system).toMatch(/予定前の備え・支出後の調整・こだわりの維持とつなげ/);
+    expect(system).toMatch(/実行できると断定せず/);
+    expect(system).toMatch(/生活状況・持ち物・食材・予定を勝手に作らない/);
+    expect(system).toMatch(/生活に必要な支出を無理に削らせたりしない/);
+  });
+
+  it("短い文章では一般的な応援より具体的な内容を優先させる", () => {
+    const { system } = buildAdvicePrompt(toAdviceInput(homeSummary()));
+    expect(system).toMatch(/あいさつや一般的な応援より「予定・こだわり・今日の行動」を優先/);
+    expect(system).toMatch(/すべての予定やこだわりを列挙せず文字数上限内/);
+    expect(system).toMatch(/100文字以内/);
+  });
+
   it("追加データと既存項目をJSONへ含める", () => {
     const input = toAdviceInput(homeSummary(), extras());
     const { prompt } = buildAdvicePrompt(input);
