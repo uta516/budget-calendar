@@ -125,6 +125,106 @@ function monthAfter(month: string): string {
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
 }
 
+/**
+ * バイト先の追加・一覧・削除（#58）。バイト先を登録する画面ができるまで、Google 同期でバイト先が付くかを試すのに使う。
+ * ここで追加したバイト先は本物のデータとして残る（いらなければ「削除」で消す）
+ */
+function JobsPanel() {
+  const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [name, setName] = useState("");
+  const [wage, setWage] = useState("1100");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function run(fn: () => Promise<string | void>) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const done = await fn();
+      setJobs(await getJobs());
+      if (done) setMessage(`✅ ${done}`);
+    } catch (e) {
+      setMessage(`❌ ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2 text-sm">
+      <h2 className="text-lg font-semibold">バイト先（#58。getJobs・addJob・deleteJob）</h2>
+      <p className="text-zinc-600 dark:text-zinc-400">
+        バイト先を登録する画面ができるまでの確認用です。ここで追加したバイト先は残ります（いらなければ削除してください）。
+        いちばん上が「最初に登録したバイト先」です。
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="名前（例：カフェ）"
+          className="rounded border border-zinc-300 px-2 py-1 dark:border-zinc-700"
+        />
+        <input
+          value={wage}
+          onChange={(e) => setWage(e.target.value)}
+          inputMode="numeric"
+          placeholder="時給"
+          className="w-24 rounded border border-zinc-300 px-2 py-1 dark:border-zinc-700"
+        />
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const job = await addJob(name, Number(wage));
+              setName("");
+              return `追加しました：${job.name}（id ${job.id}・時給 ${yen(job.hourly_wage)}）`;
+            })
+          }
+          className="rounded-full bg-foreground px-4 py-1 text-background disabled:opacity-50"
+        >
+          追加
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(async () => undefined)}
+          className="rounded-full border border-zinc-300 px-4 py-1 disabled:opacity-50 dark:border-zinc-700"
+        >
+          一覧を読む
+        </button>
+      </div>
+      {message && <p>{message}</p>}
+      {jobs && (
+        <ul>
+          {jobs.length === 0 && <li>バイト先：なし</li>}
+          {jobs.map((j) => (
+            <li key={j.id} className="flex items-center gap-2">
+              <span>
+                id {j.id}　{j.name}（時給 {yen(j.hourly_wage)}）
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (!window.confirm(`バイト先「${j.name}」を削除します。付いていた予定は残り、バイト先だけ外れます。`)) return;
+                  void run(async () => {
+                    await deleteJob(j.id);
+                    return `削除しました：${j.name}`;
+                  });
+                }}
+                className="text-red-600 underline disabled:opacity-50"
+              >
+                削除
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** 給料の見込み（#58）の中身を見る */
 function ShiftIncomeView({ income }: { income: ShiftIncomeSummary }) {
   return (
@@ -1176,9 +1276,14 @@ export default function DataCheck() {
 
       <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
 
+      <JobsPanel />
+
+      <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
+
       <h2 className="text-lg font-semibold">Googleカレンダーの同期（{thisMonth()}）</h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Googleカレンダーの今月の予定を、アプリの予定に同期します。新しい予定は種類 other・予想金額 0円で入ります。
+        Googleカレンダーの今月の予定を、アプリの予定に同期します。新しい予定は、タイトルから種類・予想金額を入れます（当てはまらなければ
+        other・0円）。タイトルに登録したバイト先の名前があればバイト（work）になり、バイトの予定にはバイト先が付きます（#58）。
       </p>
       <button
         type="button"
@@ -1201,7 +1306,8 @@ export default function DataCheck() {
                 <span className="font-mono">{formatDateTime(e.starts_at)}</span>　{e.title}
                 <span className="text-zinc-500">
                   （{e.kind}・{e.estimated_amount.toLocaleString()}円
-                  {e.google_event_id ? "・Google" : "・手入力"}）
+                  {e.google_event_id ? "・Google" : "・手入力"}
+                  {e.kind === "work" ? `・job_id ${e.job_id ?? "なし"}` : ""}）
                 </span>
               </li>
             ))}

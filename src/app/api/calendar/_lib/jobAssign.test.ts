@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickJobForTitle } from "./jobAssign";
+import { findJobInTitle, MIN_PARTIAL_MATCH_LENGTH, pickJobForTitle } from "./jobAssign";
 
 const jobs = [
   { id: 1, name: "カフェ" },
@@ -37,5 +37,32 @@ describe("pickJobForTitle（Google のバイトの予定に付けるバイト先
 
   it("バイト先が1つも無ければ付けない（null）", () => {
     expect(pickJobForTitle("カフェ", [])).toBeNull();
+  });
+
+  it("全角・半角は区別しない", () => {
+    expect(pickJobForTitle("ｶﾌｪ駅前店", jobs)).toBe(3);
+  });
+});
+
+describe("findJobInTitle（タイトルにバイト先の名前があるか。予定をバイトにするのに使う）", () => {
+  it("2文字以上の名前は、タイトルのどこかに入っていればあてはまる", () => {
+    expect(findJobInTitle("カフェ", jobs)).toBe(1);
+    expect(findJobInTitle("明日 カフェ駅前店", jobs)).toBe(3);
+  });
+
+  it("1文字の名前は、タイトル全体がその名前のときだけ（前後の空白は無視）", () => {
+    expect(findJobInTitle("塾", jobs)).toBe(2);
+    expect(findJobInTitle("　塾　", jobs)).toBe(2);
+    expect(findJobInTitle("塾長と面談", jobs)).toBeNull();
+    expect(findJobInTitle("塾バイト", jobs)).toBeNull(); // 「バイト」の言葉でバイトになり、pickJobForTitle で塾が付く
+  });
+
+  it("名前が無ければ null（最初のバイト先にはしない）", () => {
+    expect(findJobInTitle("授業", jobs)).toBeNull();
+    expect(findJobInTitle("カフェ", [])).toBeNull();
+  });
+
+  it(`しきい値は ${MIN_PARTIAL_MATCH_LENGTH} 文字`, () => {
+    expect(MIN_PARTIAL_MATCH_LENGTH).toBe(2);
   });
 });
