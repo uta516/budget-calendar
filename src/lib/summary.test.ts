@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   budgetDays,
+  buildBudgetSummary,
   buildHomeSummary,
   selectBudgetPlans,
+  type BudgetSummaryInput,
   type HomeSummaryInput,
 } from "./summary";
 import type { Event } from "./supabase";
+import { buildShiftIncome, type ShiftIncomeSummary } from "./supabase/shifts";
 
 let nextId = 1;
 /** テスト用の予定。startsAt は日本時間で書く */
@@ -21,6 +24,11 @@ function event(startsAt: string, kind: string, amount: number, id = nextId++): E
     job_id: null,
     user_id: "u",
   };
+}
+
+/** テスト用の給料の見込み（合計だけ。error を渡すとエラーのときの形） */
+function shiftIncome(totalAmount: number, error: string | null = null): ShiftIncomeSummary {
+  return { month: "2026-11", totalAmount, jobs: [], shifts: [], excluded: [], hasJobs: true, error };
 }
 
 describe("budgetDays（日ごとの目安を配る日）", () => {
@@ -121,6 +129,7 @@ describe("buildHomeSummary（予定分を取り分けた日ごとの目安）", 
   function input(over: Partial<HomeSummaryInput> = {}): HomeSummaryInput {
     return {
       incomes: [{ amount: 30000 }],
+      shiftIncome: shiftIncome(0),
       fixedCosts: [],
       goal: null,
       monthExpenses: [{ amount: 1000, spent_on: "2026-11-24" }],
@@ -139,6 +148,43 @@ describe("buildHomeSummary（予定分を取り分けた日ごとの目安）", 
     expect(home.plannedTotal).toBe(0);
     expect(home.normalLeft).toBe(6000);
     expect(home.shortage).toBe(0);
+  });
+
+  it("収入は、手入力の収入 ＋ 給料の見込み", () => {
+    // 手入力 15,000円 ＋ 給料の見込み 15,000円 ＝ 30,000円 → 予定が無いときと同じ数字
+    const home = buildHomeSummary(
+      input({ incomes: [{ amount: 15000 }], shiftIncome: shiftIncome(15000) }),
+      "2026-11-25",
+    );
+    expect(home.manualIncomeTotal).toBe(15000);
+    expect(home.incomeTotal).toBe(30000);
+    expect(home.freeMoney).toBe(30000);
+    expect(home.weekBudget).toBe(7000);
+    expect(home.todayGuide).toBe(1200);
+    expect(home.shiftIncome.totalAmount).toBe(15000);
+  });
+
+  it("給料の見込みがエラーでも止まらず、手入力の収入だけで計算し、理由を返す", () => {
+    // 時給が数でない → buildShiftIncome がエラーを受け止めて、合計0円・error ありの形にする
+    const failed = buildShiftIncome(
+      "2026-11",
+      [
+        {
+          id: 1,
+          title: "カフェ",
+          kind: "work",
+          starts_at: "2026-11-26T01:00:00+00:00",
+          ends_at: "2026-11-26T06:00:00+00:00",
+          job_id: 1,
+        },
+      ],
+      [{ id: 1, name: "カフェ", hourly_wage: Number.NaN }],
+    );
+    const home = buildHomeSummary(input({ shiftIncome: failed }), "2026-11-25");
+    expect(home.incomeTotal).toBe(30000);
+    expect(home.freeMoney).toBe(30000);
+    expect(home.shiftIncome.totalAmount).toBe(0);
+    expect(home.shiftIncome.error).toMatch(/^給料の見込みを計算できませんでした/);
   });
 
   it("予定分を取り分けて、その日の目安に乗せる。今日の目安も変わる", () => {
@@ -221,5 +267,37 @@ describe("buildHomeSummary（予定分を取り分けた日ごとの目安）", 
       planned: null,
       plannedAmount: 4000,
     });
+  });
+});
+
+describe("buildBudgetSummary（予算画面の収入）", () => {
+  const base: BudgetSummaryInput = {
+    incomes: [{ amount: 52000 }],
+    shiftIncome: shiftIncome(30000),
+    fixedCosts: [{ amount: 10000 }],
+    goal: null,
+    categories: [],
+    expenses: [{ amount: 2000, category_id: null }],
+    events: [],
+  };
+
+  it("incomeTotal は手入力 ＋ 給料の見込み。内訳の手入力の分も返す", () => {
+    const budget = buildBudgetSummary(base, "2026-11", "2026-11-25");
+    expect(budget.manualIncomeTotal).toBe(52000);
+    expect(budget.incomeTotal).toBe(82000);
+    // 82,000 − 10,000 − 2,000
+    expect(budget.monthLeft).toBe(70000);
+    expect(budget.shiftIncome.totalAmount).toBe(30000);
+  });
+
+  it("給料の見込みがエラー（0円）なら、手入力の収入だけで計算する", () => {
+    const budget = buildBudgetSummary(
+      { ...base, shiftIncome: shiftIncome(0, "給料の見込みを計算できませんでした（テスト）") },
+      "2026-11",
+      "2026-11-25",
+    );
+    expect(budget.incomeTotal).toBe(52000);
+    expect(budget.monthLeft).toBe(40000);
+    expect(budget.shiftIncome.error).not.toBeNull();
   });
 });

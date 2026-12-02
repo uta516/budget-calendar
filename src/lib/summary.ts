@@ -31,6 +31,7 @@ import {
   type Income,
   type DataClient,
 } from "./supabase";
+import { getShiftIncome, type ShiftIncomeSummary } from "./supabase/shifts";
 import { NON_SPENDING_KINDS } from "./supabase/eventActualsCore";
 import { getExpensesForEvents } from "./supabase/linkedExpenses";
 import { isMonth, nextMonth, toJstDate } from "./supabase/month";
@@ -83,7 +84,13 @@ export type HomeSummary = {
   today: string;
   /** 今日の月 "2026-11" */
   month: string;
-  /** 今月自由に使えるお金 */
+  /** 今月の収入（手入力の収入 ＋ 給料の見込み） */
+  incomeTotal: number;
+  /** 手入力の収入の合計 */
+  manualIncomeTotal: number;
+  /** 今月の給料の見込み（バイトの予定から。外れた予定・バイト先があるか・エラーの理由も入る） */
+  shiftIncome: ShiftIncomeSummary;
+  /** 今月自由に使えるお金（収入は手入力 ＋ 給料の見込み） */
   freeMoney: number;
   /** 今月あと使えるお金 */
   monthLeft: number;
@@ -148,8 +155,12 @@ export type GoalSummary = {
 export type BudgetSummary = {
   /** "2026-11" */
   month: string;
-  /** 今月の収入合計 */
+  /** その月の収入合計（手入力の収入 ＋ 給料の見込み） */
   incomeTotal: number;
+  /** 手入力の収入の合計 */
+  manualIncomeTotal: number;
+  /** その月の給料の見込み（バイトの予定から。外れた予定・バイト先があるか・エラーの理由も入る） */
+  shiftIncome: ShiftIncomeSummary;
   /** 今月あと使えるお金 */
   monthLeft: number;
   categories: CategorySummary[];
@@ -251,6 +262,18 @@ function calendarDate(date: string): Date {
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 const sumAmount = (rows: { amount: number }[]) => sum(rows.map((r) => r.amount));
 
+/**
+ * 収入 ＝ 手入力の収入 ＋ 給料の見込み（#58）。
+ * 手入力の「バイト」などは名前で見分けず、そのまま足す（二重にならないよう、使う人に手入力から外してもらう）
+ */
+function incomeOf(
+  incomes: Pick<Income, "amount">[],
+  shiftIncome: Pick<ShiftIncomeSummary, "totalAmount">,
+): { manual: number; total: number } {
+  const manual = sumAmount(incomes);
+  return { manual, total: manual + shiftIncome.totalAmount };
+}
+
 // ───────── budget.ts に無い計算（計算担当に移してもらう予定） ─────────
 
 /** 目標の「あといくら」と「月にいくら」 */
@@ -291,6 +314,8 @@ export function dailyMoneyOf(monthLeftAmount: number, plannedAmount: number): nu
 
 export type HomeSummaryInput = {
   incomes: Pick<Income, "amount">[];
+  /** 今日の月の給料の見込み（getShiftIncome） */
+  shiftIncome: ShiftIncomeSummary;
   fixedCosts: Pick<FixedCost, "amount">[];
   goal: Goal | null;
   /** 今日の月の支出 */
@@ -307,7 +332,8 @@ export function buildHomeSummary(input: HomeSummaryInput, today: string): HomeSu
   const todayDate = calendarDate(today);
 
   const saving = input.goal ? goalProgress(input.goal).perMonth : 0;
-  const free = freeMoney(sumAmount(input.incomes), sumAmount(input.fixedCosts), saving);
+  const income = incomeOf(input.incomes, input.shiftIncome);
+  const free = freeMoney(income.total, sumAmount(input.fixedCosts), saving);
   const monthLeftAmount = monthLeft(free, sumAmount(input.monthExpenses));
 
   const monday = mondayOf(today);
@@ -364,6 +390,9 @@ export function buildHomeSummary(input: HomeSummaryInput, today: string): HomeSu
   return {
     today,
     month,
+    incomeTotal: income.total,
+    manualIncomeTotal: income.manual,
+    shiftIncome: input.shiftIncome,
     freeMoney: free,
     monthLeft: monthLeftAmount,
     weekBudget: weekly,
@@ -389,6 +418,8 @@ export function buildHomeSummary(input: HomeSummaryInput, today: string): HomeSu
 
 export type BudgetSummaryInput = {
   incomes: Pick<Income, "amount">[];
+  /** その月の給料の見込み（getShiftIncome） */
+  shiftIncome: ShiftIncomeSummary;
   fixedCosts: Pick<FixedCost, "amount">[];
   goal: Goal | null;
   categories: Pick<Category, "id" | "name" | "monthly_budget">[];
@@ -408,8 +439,8 @@ export function buildBudgetSummary(
   today: string,
 ): BudgetSummary {
   const progress = input.goal ? goalProgress(input.goal) : null;
-  const incomeTotal = sumAmount(input.incomes);
-  const free = freeMoney(incomeTotal, sumAmount(input.fixedCosts), progress?.perMonth ?? 0);
+  const income = incomeOf(input.incomes, input.shiftIncome);
+  const free = freeMoney(income.total, sumAmount(input.fixedCosts), progress?.perMonth ?? 0);
 
   // 予定 → カテゴリ（今日以降・その月・予想金額が1円以上・work 以外）
   const byName = new Map(input.categories.map((c) => [c.name, c.id]));
@@ -455,7 +486,9 @@ export function buildBudgetSummary(
 
   return {
     month,
-    incomeTotal,
+    incomeTotal: income.total,
+    manualIncomeTotal: income.manual,
+    shiftIncome: input.shiftIncome,
     monthLeft: monthLeft(free, sumAmount(input.expenses)),
     categories,
     uncategorizedSpent: sumAmount(
@@ -491,8 +524,9 @@ export async function getHomeSummary(
   // 今週の月曜が前の月なら、その月の予定も読む（日ごとの予定の件数のため）
   const months = [...new Set([mondayOf(todayStr).slice(0, 7), month, nextMonth(month)])];
 
-  const [incomes, fixedCosts, goal, monthExpenses, eventLists] = await Promise.all([
+  const [incomes, shiftIncome, fixedCosts, goal, monthExpenses, eventLists] = await Promise.all([
     getIncomes(client),
+    getShiftIncome(month, client),
     getFixedCosts(client),
     getGoal(client),
     getExpenses(month, client),
@@ -511,7 +545,7 @@ export async function getHomeSummary(
   );
 
   return buildHomeSummary(
-    { incomes, fixedCosts, goal, monthExpenses, events, recordedEventIds },
+    { incomes, shiftIncome, fixedCosts, goal, monthExpenses, events, recordedEventIds },
     todayStr,
   );
 }
@@ -524,8 +558,9 @@ export async function getBudgetSummary(month?: string): Promise<BudgetSummary> {
     throw new Error("月は \"2026-11\" の形で指定してください");
   }
 
-  const [incomes, fixedCosts, goal, categories, expenses, events] = await Promise.all([
+  const [incomes, shiftIncome, fixedCosts, goal, categories, expenses, events] = await Promise.all([
     getIncomes(),
+    getShiftIncome(target),
     getFixedCosts(),
     getGoal(),
     getCategories(),
@@ -534,7 +569,7 @@ export async function getBudgetSummary(month?: string): Promise<BudgetSummary> {
   ]);
 
   return buildBudgetSummary(
-    { incomes, fixedCosts, goal, categories, expenses, events },
+    { incomes, shiftIncome, fixedCosts, goal, categories, expenses, events },
     target,
     today,
   );

@@ -124,6 +124,35 @@ export function buildTrialSeed(today: string): TrialSeed {
     },
   ];
 
+  // 給料の見込み（#58）用に、今月のほかの日にもシフトを入れる（過ぎた日も含む）。
+  // 上の2回と合わせて、カフェ3回（5時間×1,100円）＋塾3回（3時間×1,500円）＝ 30,000円になる。
+  // 同じバイト先のシフトと同じ日になるときは入れない（そのぶん少なくなる）
+  const shiftDays = new Map<string, Set<string>>([
+    ["カフェ", new Set([events.find((e) => e.key === "cafe-shift")!.startsAt.slice(0, 10)])],
+    ["塾", new Set([events.find((e) => e.key === "juku-shift")!.startsAt.slice(0, 10)])],
+  ]);
+  const extraShifts: { day: number; job: "カフェ" | "塾" }[] = [
+    { day: 2, job: "カフェ" },
+    { day: 9, job: "塾" },
+    { day: 16, job: "カフェ" },
+    { day: 23, job: "塾" },
+  ];
+  for (const [i, { day, job }] of extraShifts.entries()) {
+    const date = `${monthStart.slice(0, 8)}${String(day).padStart(2, "0")}`;
+    if (shiftDays.get(job)!.has(date)) continue;
+    shiftDays.get(job)!.add(date);
+    const [start, end] = job === "カフェ" ? ["10:00", "15:00"] : ["18:00", "21:00"];
+    events.push({
+      key: `shift-${i + 1}`,
+      title: job,
+      kind: "work",
+      startsAt: at(date, start),
+      endsAt: at(date, end),
+      estimatedAmount: 0,
+      jobName: job,
+    });
+  }
+
   const expenses: TrialSeed["expenses"] = [
     { amount: 850, category: "食費", spentOn: today },
     { amount: 2500, category: "遊び・飲み会", spentOn: earlier(1) },
@@ -161,10 +190,8 @@ export function buildTrialSeed(today: string): TrialSeed {
   }
 
   return {
-    incomes: [
-      { name: "仕送り", amount: 52000 },
-      { name: "バイト", amount: 30800 },
-    ],
+    // バイト代は手入力にせず、シフトから自動で計算する（#58）
+    incomes: [{ name: "仕送り", amount: 52000 }],
     fixedCosts: [
       { name: "スマホ代", amount: 3000 },
       { name: "サブスク", amount: 1500 },
