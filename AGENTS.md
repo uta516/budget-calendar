@@ -33,19 +33,29 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 |---|---|---|
 | freeMoney(収入合計, 固定費合計, 貯金) | 今月自由に使えるお金 | 収入 − 固定費 − 貯金。マイナスなら0 |
 | monthLeft(自由に使えるお金, 今月使った額) | 今月あと使えるお金 | 引き算。マイナスもそのまま返す |
-| weekBudget(自由に使えるお金, 今日の日付) | 今週の予算 | 自由に使えるお金 ÷ その月の日数 × 7。10円単位で切り捨て |
+| weekBudget(自由に使えるお金, 今日の日付) | 今週の予算 | 自由に使えるお金 ÷ その月の日数 × 月曜〜日曜のうち今日の月に含まれる日数。計算の最後に10円単位で切り捨て |
 | weekLeft(今週の予算, 今週使った額) | 今週あと使えるお金 | 引き算。マイナスもそのまま返す |
 | todayGuide(今週あと, 今日の日付) | 今日の目安（予定を考えない版。ホームでは使っていない） | 今週あと ÷ 日曜までの残り日数（今日を含む）。10円単位で切り捨て。マイナスなら0 |
 | categoryLeft(カテゴリの予算, そのカテゴリで使った額) | カテゴリ別の残り | 引き算。マイナスもそのまま返す |
 | allocateDailyBudget(対象日, 今週あと, 予定) | 日ごとの目安（予定分込み） | 予定分を取り分けた残り（マイナスなら0）を対象日で均等に割り、10円単位で切り捨てて普段分にする。予定のある日は予定分を足す。足りない額も返す |
 | estimateEvent(タイトル) | 予定の種類と予想金額 | タイトルの言葉で種類を決め、種類ごとの仮の金額を返す。複数の種類に当てはまるか、どれにも当てはまらなければ other・0円 |
+| estimateShiftPay(開始日時, 終了日時, 時給, 深夜倍率?) | 1勤務区間の給料の見込み | 日本時間22:00以上〜翌05:00未満を深夜とし、通常・深夜の勤務分数から計算。倍率の省略時は1.25 |
+| estimateMonthlyShiftIncome(月, 予定, バイト先, 深夜倍率?) | 予定別・バイト先別・月全体の給料の見込み | workの予定とjob_idで対応するバイト先の現在の時給を使い、対象月と重なる時間だけ計上。計算できない予定は加算せずexcludedにIDと理由を返す |
 
 - ホーム（summary.ts）が allocateDailyBudget に渡すもの：対象日は今日〜（日曜と月末の早いほう）。予定は対象日に始まるもののうち、work・予想0円・記録済み（event_id で支出が結びついている）を外したもの。何日もまたぐ予定は始まる日の分。翌月の日の目安は0
 - Google 同期は、新しく保存する予定にだけ estimateEvent で種類と予想金額を入れる。すでにある予定の種類・金額は変えない
 
 - 週は月曜はじまり
-- 月をまたぐ週は、今日がある月の数字で計算する
+- 月をまたぐ週は、今日がある月の数字で計算する。週予算の日数は「今日以降」ではなく週全体と今月が重なる日数（今日より前の今月の日も含む）。月をまたがなければ7日分
 - 金額は円の整数で扱う
+
+### 給料の見込みと収入（#58）
+- 給料は給料日ではなく勤務した月に計上し、対象月の過去・未来のシフトを含めた見込みとする。通常分と深夜分を途中で丸めず、対象月内の予定1件の合計を最後に1円単位で切り捨てる。バイト先別・月合計は、その予定別金額を合計する
+- 休憩の自動控除、休日手当、時間外割増、税金などは扱わず、過去の時給履歴も使わない。終日相当（日本時間00:00〜別の日の00:00で24時間以上）の除外は簡易判定であり、勤務と完全に区別するものではない
+- 収入見込みは「手入力収入 ＋ シフト給与見込み」。給与見込みをincomesへ自動保存せず、集計時に加える。手入力にはシフト計算と重複するバイト代を入れない。既存の手入力収入を名前で自動削除・除外しない
+- 計算関数は深夜倍率を引数で受け取れるが、現在のアプリはsrc/lib/supabase/shifts.tsのSHIFT_NIGHT_RATE（1.25）を渡す。時給はjobs.hourly_wageを使い、settingsのhourly_wage・night_rate・holiday_bonusは給与見込みには使わない。旧設定の関数・列・画面は残っているため、削除済みとは扱わない
+- バイト先の対応付け、DB取得、summary.tsへの接続はデータ担当。前月開始・今月終了の勤務も取得する（開始 < 翌月初、終了 > 今月初）。終了日時なしは今月開始分を別に取得してexcludedで案内する。DB日時のマイクロ秒は、データ側でミリ秒までに正規化して計算へ渡す
+- 給与計算関数とそのテストは計算担当。手入力の二重計上を防ぐ注意書きや、excluded・errorの表示は画面担当。個別の不備はexcludedへ返し、getShiftIncomeは計算全体のエラーを合計0円・error付きで返す。DBの読み込み失敗はErrorを投げる
 
 ## データの関数（src/lib/supabase/）
 使い方と呼び出し例は docs/data-functions.md を見る。`import { ... } from "@/lib/supabase"` で、"use client" のコンポーネントから呼ぶ。
@@ -54,7 +64,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - カテゴリ：getCategories、addCategory(name, monthlyBudget)、updateCategory(id, name, monthlyBudget)、deleteCategory(id)、ensureDefaultCategories()
 - 支出：getExpenses("2026-11")、addExpense({ amount, categoryId, eventId?, spentOn? })、deleteExpense(id)
 - 目標：getGoal()（無ければ null）、saveGoal({ name, targetAmount, months, savedAmount })（1人1つ）
-- 設定：getSettings()（無ければ初期値）、saveSettings({ hourlyWage, nightRate, holidayBonus })
+- 設定：getSettings()（無ければ初期値）、saveSettings({ hourlyWage, nightRate, holidayBonus })（旧設定画面用。給与見込みには使わない）
 - プラン：getPlan()（"free" か "paid"。無ければ "free"）、savePlan(plan)（本当の支払いは無く、切りかえだけ）
 - 大きな出費の金額：getBigExpenseThreshold()（無ければ 10000）、saveBigExpenseThreshold(amount)
 - こだわり：getCommitments、addCommitment(name, monthlyAmount)、updateCommitment(id, name, monthlyAmount)、deleteCommitment(id)（予算からは引かず、AI に伝えるだけ）
