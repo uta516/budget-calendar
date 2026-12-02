@@ -9,6 +9,7 @@ export * from "./goals";
 export * from "./settings";
 export * from "./commitments";
 export * from "./jobs";
+export * from "./shifts";
 export * from "./trial";
 export * from "./events";
 export * from "./eventActuals";

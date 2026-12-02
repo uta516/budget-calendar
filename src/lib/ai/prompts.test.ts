@@ -13,6 +13,10 @@ import {
 function homeSummary(): HomeSummary {
   return {
     today: "2026-12-02", month: "2026-12",
+    incomeTotal: 60000, manualIncomeTotal: 60000,
+    shiftIncome: {
+      month: "2026-12", totalAmount: 0, jobs: [], shifts: [], excluded: [], hasJobs: false, error: null,
+    },
     freeMoney: 60000, monthLeft: 50000, weekBudget: 13540, weekSpent: 1000,
     weekLeft: 12540, todayGuide: 1700, plannedTotal: 4000, normalLeft: 8540,
     shortage: 0, plannedUntilMonthEnd: { amount: 15000, count: 2 }, dailyMoney: 35000,

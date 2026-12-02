@@ -54,6 +54,8 @@ Supabase のデータを読み書きする関数です。中身は `src/lib/supa
 | | `updateJob(id, name, hourlyWage)` | 変更したバイト先（ほかと同じ名前にすると上と同じ Error） |
 | | `deleteJob(id)` | なし（そのバイト先が付いていた予定は残り、バイト先だけ外れる） |
 | | `setEventJob(eventId, jobId)` | 変更した予定。保存してある予定にバイト先を付ける（`null` で外す）。Google から来たバイトの予定などに使う。Google には何も送らない |
+| 給料の見込み | `getShiftIncome(month)` | その月の給料の見込み `ShiftIncomeSummary`（下の「給料の見込み（#58）」）。ホーム・予算のまとめにも入っているので、ふだんはまとめのほうを使う |
+| | `getShiftEvents(month)` | その月にかかるバイト（work）の予定（月をまたぐ勤務・終了日時が無い予定も入る） |
 | 予定 | `getEvents(month)` | その月（日本時間）に始まる予定の配列（開始日時の早い順）。`month` は `"2026-11"` の形 |
 | | `addEvent({ title, kind, startsAt, endsAt?, estimatedAmount, addToGoogle?, jobId? })` | 追加した予定 ＋ `google: { added, reason?, message? }`。`addToGoogle` を省略したら true で、**Googleカレンダーにも追加する**。Google に追加できなかったときも Error は投げず、アプリにだけ保存する |
 | | `updateEvent(id, { title, kind, startsAt, endsAt?, estimatedAmount, jobId? })` | 変更した予定。Google とつながっている予定は **Googleカレンダーも変わる** |
@@ -61,7 +63,7 @@ Supabase のデータを読み書きする関数です。中身は `src/lib/supa
 | | `syncGoogleCalendar(month)` | `{ added, updated, deleted }`。Googleカレンダーのその月の予定をアプリに同期する（手動の同期。「今すぐ同期」ボタンなど） |
 | | `autoSyncCalendar()` | `{ synced, reason?, added, updated, deleted, lastSyncedAt, error?, needsRelogin? }`。前の自動同期から30分以上たっていれば、今月と来月を同期する。**Error を投げない** |
 
-型も import できます：`Income`、`FixedCost`、`Category`、`Expense`、`Goal`、`Settings`、`Plan`、`Commitment`、`Job`、`Event`、`EventKind`、`SyncResult`、`AutoSyncResult`、`NewEventInput`、`AddEventResult`、`GoogleAddResult`、`MissedEvent`、`EventActual`、`ActualsSummary`、`EventActualsResult`、`KindAverage`。
+型も import できます：`Income`、`FixedCost`、`Category`、`Expense`、`Goal`、`Settings`、`Plan`、`Commitment`、`Job`、`Event`、`EventKind`、`SyncResult`、`AutoSyncResult`、`ShiftIncomeSummary`、`ExcludedShift`、`NewEventInput`、`AddEventResult`、`GoogleAddResult`、`MissedEvent`、`EventActual`、`ActualsSummary`、`EventActualsResult`、`KindAverage`。
 
 ### 予定について
 
@@ -84,6 +86,10 @@ Supabase のデータを読み書きする関数です。中身は `src/lib/supa
 - `syncGoogleCalendar` の決まり
   - 新しく入る予定は、タイトルから種類と予想金額を入れる（計算担当の `estimateEvent`。例：「サークル飲み会」→ drink・4,000円、「バイト」→ work・0円、当てはまらない「授業」など → other・0円）
   - すでにある予定は、タイトルと日時だけ更新する（ユーザーが直した種類と金額は消さない）。Google でタイトルを変えても、種類と金額は入れ直さない
+  - **バイト先を自動で付ける（#58）**：同期した月に始まる、Google から来たバイト（work）の予定のうち、バイト先が空のものに付ける（新しく入る予定も、すでにある予定も）
+    - タイトルにバイト先の名前があれば、そのバイト先（2つ以上なら名前の長いほう、同じ長さなら先に登録したほう。大文字・小文字は区別しない）。無ければ、最初に登録したバイト先
+    - すでにバイト先が付いている予定は変えない。バイト先が1つも無ければ付けない
+    - アプリで手入力した予定（`google_event_id` が無い）には付けない。空のままなら、給料の見込みで「バイト先未設定」として外れた一覧に出る
   - Googleで消された予定は、アプリでも消える
   - 「もう一度ログインしてください」の Error が出たら、ログアウトしてログインし直してもらう
 - 自動同期（`autoSyncCalendar`）の決まり
@@ -130,10 +136,12 @@ export default function IncomeList() {
 
 ```ts
 const incomes = await getIncomes();
-const income = await addIncome("バイト", 30800);
-await updateIncome(income.id, "バイト（11月）", 32000);
+const income = await addIncome("仕送り", 50000);
+await updateIncome(income.id, "仕送り（12月）", 52000);
 await deleteIncome(income.id);
 ```
+
+- バイト代は、バイトの予定（シフト）から自動で計算して収入に足す（#58。下の「給料の見込み」）。手入力の収入は名前で見分けないので、「バイト」を手入力すると二重になる。画面で、手入力に入れないよう案内する
 
 ### 固定費
 
@@ -225,8 +233,36 @@ await setEventJob(eventId, cafe.id);            // 保存してある予定（Go
 - バイト以外の予定にバイト先を付けると「バイト先はバイトの予定にだけ付けられます」の Error
 - `updateEvent` で種類をバイト以外にすると、バイト先は自動で外れる。`jobId` を省略すると、今のバイト先のまま
 - 自分のバイト先でない（存在しない）id を付けると「バイト先が見つかりませんでした」の Error
-- **まだ何にもつないでいない**：Google のバイトの予定に自動でバイト先を付ける処理と、収入の見込みの計算（#58）は、別の PR で入れる
-- settings の時給・深夜の倍率・休日手当（`getSettings`）は、今の設定画面が使っているので残してある。消すかは #58 の中で決める
+- Google から来たバイトの予定には、同期のときに自動でバイト先が付く（上の「予定について」の `syncGoogleCalendar` の決まり）
+- settings の時給・深夜の倍率・休日手当（`getSettings`）は、今の設定画面が使っているので残してある。**給料の見込みには使わない**（時給はバイト先の `hourly_wage`、深夜の倍率は 1.25 で固定）
+
+### 給料の見込み（#58。src/lib/supabase/shifts.ts）
+
+```ts
+const income = await getShiftIncome("2026-12");
+// ふだんは getHomeSummary() の home.shiftIncome、getBudgetSummary() の budget.shiftIncome を使えばよい
+```
+
+戻り値 `ShiftIncomeSummary`：
+
+| 項目 | 意味 |
+|---|---|
+| `month` | `"2026-12"` |
+| `totalAmount` | その月の給料の見込みの合計（円）。エラーのときは 0 |
+| `jobs` | バイト先ごと `{ jobId, jobName, hourlyWage, shiftCount, regularMinutes, nightMinutes, totalMinutes, amount }`（登録した順。シフトのあるバイト先だけ） |
+| `shifts` | 予定ごと `{ eventId, title, jobId, jobName, startsAt, endsAt, amount, ... }`（月をまたぐ勤務は、その月に入る分だけ） |
+| `excluded` | 計算から外れたバイトの予定 `{ eventId, title, date, reason }`。`reason` は「終了日時なし」「不正な日時」「終了日時が開始日時以下」「終日相当の予定」「バイト先未設定」「バイト先が存在しない」のどれか |
+| `hasJobs` | バイト先が1つ以上あるか |
+| `error` | 計算でエラーが出たときの理由。ふだんは `null` |
+
+- 計算は計算担当の `estimateMonthlyShiftIncome`（日本時間 22〜翌5時は深夜で 1.25 倍。休憩・税は考えない）
+- 読むのは、その月にかかるバイト（work）の予定：`starts_at < 月の終わり` かつ `ends_at > 月のはじめ`（月をまたぐ勤務も入り、その月の分だけ数える）。終了日時が無い予定は、その月に始まるものを読み、「終了日時なし」として外れた一覧に出す
+- DB の日時（マイクロ秒が付くことがある）は、計算に渡す前にミリ秒までにそろえる
+- **計算でエラーが出ても止めない**：`totalAmount` 0・`error` に理由を入れて返す（ホーム・予算のまとめも止まらない）。読み込み（DB）に失敗したときは、ほかの関数と同じく Error を投げる
+- 画面での使い方の例
+  - `hasJobs` が true なら「バイト代はシフトから自動で計算されます」と出す（手入力の収入に「バイト」を入れないよう案内する）
+  - `excluded` があれば「〇月〇日の〇〇は終了時刻が無いので、給料の見込みに入っていません」などと出す
+  - `error` があれば「給料の見込みを計算できませんでした」と出す
 
 ### 予定
 
@@ -368,7 +404,10 @@ import { getHomeSummary, getBudgetSummary } from "@/lib/summary";
 | 項目 | 意味 |
 |---|---|
 | `today` / `month` | 今日 `"2026-11-18"`、今月 `"2026-11"`（日本時間） |
-| `freeMoney` | 今月自由に使えるお金（収入 − 固定費 − 目標の月の貯金） |
+| `incomeTotal` | 今月の収入（手入力の収入 ＋ 給料の見込み） |
+| `manualIncomeTotal` | 手入力の収入の合計 |
+| `shiftIncome` | 今月の給料の見込み（`ShiftIncomeSummary`。上の「給料の見込み（#58）」） |
+| `freeMoney` | 今月自由に使えるお金（収入 − 固定費 − 目標の月の貯金。収入は手入力 ＋ 給料の見込み） |
 | `monthLeft` | 今月あと使えるお金 |
 | `weekBudget` | 今週の予算 |
 | `weekSpent` | 今週使った額（今週のうち、今日と同じ月の日の分だけ） |
@@ -432,7 +471,9 @@ useEffect(() => {
 | 項目 | 意味 |
 |---|---|
 | `month` | `"2026-11"` |
-| `incomeTotal` | 収入の合計 |
+| `incomeTotal` | 収入の合計（手入力の収入 ＋ その月の給料の見込み） |
+| `manualIncomeTotal` | 手入力の収入の合計（収入の内訳に使う） |
+| `shiftIncome` | その月の給料の見込み（`ShiftIncomeSummary`） |
 | `monthLeft` | その月あと使えるお金 |
 | `categories` | カテゴリごとの `{ id, name, budget, spent, planned, plannedEvents, left }`（予算・使った額・予定の額・予定の一覧・残り）。下の表 |
 | `uncategorizedSpent` | カテゴリなし（カテゴリを削除した）の支出の合計 |

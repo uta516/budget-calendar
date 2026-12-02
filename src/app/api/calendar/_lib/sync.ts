@@ -14,6 +14,7 @@ import {
   toEventTimes,
   type EventTimes,
 } from "./google";
+import { pickJobForTitle, type JobCandidate } from "./jobAssign";
 import { newGoogleEventRow } from "./newEventRow";
 
 type Supabase = SupabaseClient<Database>;
@@ -115,6 +116,7 @@ async function syncMonth(
   userId: string,
   accessToken: string,
   month: string,
+  jobs: readonly JobCandidate[],
   signal: AbortSignal,
 ): Promise<SyncCounts> {
   const { from, to } = monthTimeRange(month);
@@ -190,10 +192,12 @@ async function syncMonth(
       .from("events")
       // 新しい予定だけ、タイトルから種類と予想金額を入れる。
       // ignoreDuplicates（ぶつかったら何もしない）なので、すでにある予定の種類・金額は変わらない
+      // バイト（work）になった予定には、バイト先も自動で付ける（#58）
       .upsert(
-        toInsert.map(({ google_event_id, ...times }) =>
-          newGoogleEventRow(google_event_id, times, userId),
-        ),
+        toInsert.map(({ google_event_id, ...times }) => {
+          const row = newGoogleEventRow(google_event_id, times, userId);
+          return { ...row, job_id: row.kind === "work" ? pickJobForTitle(row.title, jobs) : null };
+        }),
         { onConflict: "user_id,google_event_id", ignoreDuplicates: true },
       )
       .select("id")
@@ -226,7 +230,67 @@ async function syncMonth(
     deleted = data.length;
   }
 
+  await assignJobsToGoogleShifts(supabase, from, to, jobs, signal);
+
   return { added, updated, deleted };
+}
+
+/**
+ * その月に始まる、Google から来たバイト（work）の予定のうち、バイト先が空のものにバイト先を付ける（#58）。
+ * すでに付いているものは変えない。アプリで手入力した予定（google_event_id が無い）は付けない。
+ * 件数は同期の結果（added / updated / deleted）には入れない
+ */
+async function assignJobsToGoogleShifts(
+  supabase: Supabase,
+  from: string,
+  to: string,
+  jobs: readonly JobCandidate[],
+  signal: AbortSignal,
+): Promise<void> {
+  if (jobs.length === 0) return;
+  const { data, error } = await supabase
+    .from("events")
+    .select("id, title")
+    .not("google_event_id", "is", null)
+    .eq("kind", "work")
+    .is("job_id", null)
+    .gte("starts_at", from)
+    .lt("starts_at", to)
+    .abortSignal(signal);
+  if (error) throw error;
+
+  // 付けるバイト先ごとにまとめて書く
+  const idsByJob = new Map<number, number[]>();
+  for (const event of data) {
+    const jobId = pickJobForTitle(event.title, jobs);
+    if (jobId === null) continue;
+    idsByJob.set(jobId, [...(idsByJob.get(jobId) ?? []), event.id]);
+  }
+  const results = await Promise.all(
+    [...idsByJob].map(([jobId, ids]) =>
+      supabase
+        .from("events")
+        .update({ job_id: jobId })
+        .in("id", ids)
+        // 読んだあとに画面でバイト先を選んでいたら、それを変えない
+        .is("job_id", null)
+        .abortSignal(signal),
+    ),
+  );
+  for (const { error: updateError } of results) {
+    if (updateError) throw updateError;
+  }
+}
+
+/** 自動で付けるためのバイト先（登録した順） */
+async function loadJobCandidates(supabase: Supabase, signal: AbortSignal): Promise<JobCandidate[]> {
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("id, name")
+    .order("id")
+    .abortSignal(signal);
+  if (error) throw error;
+  return data;
 }
 
 /**
@@ -243,9 +307,10 @@ export async function syncCalendarMonths(
   const total: SyncCounts = { added: 0, updated: 0, deleted: 0 };
   try {
     const accessToken = await getAccessToken(supabase, userId, signal);
+    const jobs = await loadJobCandidates(supabase, signal);
     for (const month of months) {
       signal.throwIfAborted();
-      const counts = await syncMonth(supabase, userId, accessToken, month, signal);
+      const counts = await syncMonth(supabase, userId, accessToken, month, jobs, signal);
       total.added += counts.added;
       total.updated += counts.updated;
       total.deleted += counts.deleted;

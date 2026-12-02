@@ -69,6 +69,7 @@ import {
   type Job,
   type Plan,
 } from "@/lib/supabase";
+import { getShiftIncome, type ShiftIncomeSummary } from "@/lib/supabase";
 
 const ADVICE_REASON: Record<string, string> = {
   "free-plan": "無料版なので AI を呼ばない",
@@ -116,6 +117,42 @@ function bigExpenseText(list: BigExpense[]): string {
 /** 日本時間の今日 "2026-12-01" */
 function thisDay(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+}
+
+/** "2026-12" → "2027-01" */
+function monthAfter(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+/** 給料の見込み（#58）の中身を見る */
+function ShiftIncomeView({ income }: { income: ShiftIncomeSummary }) {
+  return (
+    <div className="rounded border border-zinc-300 p-2 dark:border-zinc-700">
+      <p className="font-semibold">
+        給料の見込み（{income.month}）：{yen(income.totalAmount)}・バイト先あり（hasJobs）：
+        {income.hasJobs ? "はい" : "いいえ"}
+      </p>
+      {income.error && <p className="text-red-600">❌ {income.error}</p>}
+      <ul>
+        {income.jobs.length === 0 && <li>バイト先ごと：なし</li>}
+        {income.jobs.map((j) => (
+          <li key={j.jobId}>
+            {j.jobName}：{j.shiftCount}回・{Math.round(j.totalMinutes / 6) / 10}時間（深夜{" "}
+            {Math.round(j.nightMinutes / 6) / 10}時間）・時給 {yen(j.hourlyWage)} → {yen(j.amount)}
+          </li>
+        ))}
+      </ul>
+      <p>計算から外れたバイトの予定：{income.excluded.length === 0 ? "なし" : ""}</p>
+      <ul>
+        {income.excluded.map((x) => (
+          <li key={x.eventId}>
+            {x.date}　{x.title}（{x.reason}）
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export default function DataCheck() {
@@ -878,6 +915,69 @@ export default function DataCheck() {
       }
     }
 
+    // 給料の見込み（#58）：来月にシフトを作り、増えた額と外れた予定を確かめて、最後に消す。
+    // もとからある予定に左右されないよう、作る前との差で比べる
+    const payMonth = monthAfter(month);
+    const payBefore = await step(`getShiftIncome("${payMonth}")（作る前）`, () => getShiftIncome(payMonth), (r) =>
+      `${yen(r.totalAmount)}・外れた予定 ${r.excluded.length}件`,
+    );
+    const thisBefore = await step(`getShiftIncome("${month}")（作る前）`, () => getShiftIncome(month), (r) =>
+      yen(r.totalAmount),
+    );
+    const payJob = await step("addJob（給料の確認用・時給1,000円）", () => addJob("テストの給料のバイト先", 1000), (j) => `id ${j.id}`);
+    if (payJob && payBefore && thisBefore) {
+      const work = (title: string, startsAt: string, endsAt: string | undefined, jobId?: number) =>
+        addEvent({ title, kind: "work", startsAt, endsAt, estimatedAmount: 0, addToGoogle: false, jobId });
+      const monthStart = `${payMonth}-01T00:00:00+09:00`;
+      // 月をまたぐ勤務：前の月の最後の日 22:00 〜 1日 02:00（どちらの月も2時間ずつ・すべて深夜）
+      const crossStart = new Date(Date.parse(monthStart) - 2 * 60 * 60 * 1000).toISOString();
+      const created: Event[] = [];
+      const make = async (label: string, fn: () => Promise<Event>) => {
+        const e = await step(label, fn, (v) => `id ${v.id}`);
+        if (e) created.push(e);
+        return e;
+      };
+      const cross = await make("addEvent（月をまたぐシフト 22:00〜翌2:00）", () =>
+        work("テストの給料（月またぎ）", crossStart, `${payMonth}-01T02:00:00+09:00`, payJob.id),
+      );
+      const day = await make("addEvent（10:00〜15:00 のシフト）", () =>
+        work("テストの給料（昼）", `${payMonth}-10T10:00:00+09:00`, `${payMonth}-10T15:00:00+09:00`, payJob.id),
+      );
+      const noEnd = await make("addEvent（終了日時なしのシフト）", () =>
+        work("テストの給料（終了なし）", `${payMonth}-11T10:00:00+09:00`, undefined, payJob.id),
+      );
+      const noJob = await make("addEvent（バイト先なしのシフト）", () =>
+        work("テストの給料（バイト先なし）", `${payMonth}-12T10:00:00+09:00`, `${payMonth}-12T12:00:00+09:00`),
+      );
+
+      if (cross && day && noEnd && noJob) {
+        // 2時間 × 1,000円 × 1.25 ＝ 2,500円（月またぎの来月の分）＋ 5時間 × 1,000円 ＝ 5,000円
+        await step(`getShiftIncome("${payMonth}")（増えた額と外れた予定）`, () => getShiftIncome(payMonth), (r) => {
+          const added = r.totalAmount - payBefore.totalAmount;
+          if (added !== 7500) throw new Error(`増えた額が ${yen(added)} です（7,500円のはず）`);
+          const crossShift = r.shifts.find((s) => s.eventId === cross.id);
+          if (crossShift?.amount !== 2500) {
+            throw new Error(`月またぎのシフトが ${crossShift ? yen(crossShift.amount) : "入っていません"}（2,500円のはず）`);
+          }
+          const reasonOf = (id: number) => r.excluded.find((x) => x.eventId === id)?.reason;
+          if (reasonOf(noEnd.id) !== "終了日時なし" || reasonOf(noJob.id) !== "バイト先未設定") {
+            throw new Error(`外れた理由が違います：${reasonOf(noEnd.id)}・${reasonOf(noJob.id)}`);
+          }
+          if (!r.hasJobs || r.error) throw new Error(`hasJobs ${r.hasJobs}・error ${r.error}`);
+          return `+${yen(added)}（月またぎ 2,500円 ＋ 昼 5,000円）・外れた予定：終了日時なし・バイト先未設定`;
+        });
+        await step(`getShiftIncome("${month}")（月またぎの今月の分）`, () => getShiftIncome(month), (r) => {
+          const added = r.totalAmount - thisBefore.totalAmount;
+          if (added !== 2500) throw new Error(`増えた額が ${yen(added)} です（2,500円のはず）`);
+          return `+${yen(added)}（22:00〜24:00 の2時間 × 1.25倍）`;
+        });
+      }
+      for (const e of created) {
+        await step(`deleteEvent（${e.title}）`, () => deleteEvent(e.id), () => "削除しました");
+      }
+    }
+    if (payJob) await step("deleteJob（給料の確認用）", () => deleteJob(payJob.id), () => "削除しました");
+
     setRunning(false);
   }
 
@@ -964,6 +1064,10 @@ export default function DataCheck() {
         <section className="flex flex-col gap-2 text-sm">
           <h3 className="font-semibold">getHomeSummary()（今日 {home.today}）</h3>
           <ul>
+            <li>
+              今月の収入：{yen(home.incomeTotal)}（手入力 {yen(home.manualIncomeTotal)} ＋ 給料の見込み{" "}
+              {yen(home.shiftIncome.totalAmount)}）
+            </li>
             <li>今月自由に使えるお金：{yen(home.freeMoney)}</li>
             <li>今月あと使えるお金：{yen(home.monthLeft)}</li>
             <li>今週の予算：{yen(home.weekBudget)}・今週使った額：{yen(home.weekSpent)}・今週あと：{yen(home.weekLeft)}</li>
@@ -982,6 +1086,7 @@ export default function DataCheck() {
             </li>
             <li>普段使いに回せるお金：{yen(home.dailyMoney)}</li>
           </ul>
+          <ShiftIncomeView income={home.shiftIncome} />
           <table className="w-full text-left">
             <thead>
               <tr>
@@ -1021,7 +1126,10 @@ export default function DataCheck() {
         <section className="flex flex-col gap-2 text-sm">
           <h3 className="font-semibold">getBudgetSummary()（{budget.month}）</h3>
           <ul>
-            <li>今月の収入合計：{yen(budget.incomeTotal)}</li>
+            <li>
+              今月の収入合計：{yen(budget.incomeTotal)}（手入力 {yen(budget.manualIncomeTotal)} ＋ 給料の見込み{" "}
+              {yen(budget.shiftIncome.totalAmount)}）
+            </li>
             <li>今月あと使えるお金：{yen(budget.monthLeft)}</li>
             <li>カテゴリなしの支出：{yen(budget.uncategorizedSpent)}</li>
             <li>
@@ -1030,6 +1138,7 @@ export default function DataCheck() {
                 `（${budget.uncategorizedPlannedEvents.map((e) => e.title).join("・")}）`}
             </li>
           </ul>
+          <ShiftIncomeView income={budget.shiftIncome} />
           <table className="w-full text-left">
             <thead>
               <tr>
