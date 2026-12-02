@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildShiftIncome } from "./shifts";
 import { buildTrialSeed } from "./trialSeed";
 
 const dateOf = (iso: string) => iso.slice(0, 10);
@@ -62,9 +63,38 @@ describe("buildTrialSeed（お試しの見本データ）", () => {
           if (x.eventKey) expect(keys).toContain(x.eventKey);
         }
         expect(new Set(keys).size).toBe(keys.length);
-        // /api/trial/start は予定のタイトルで id を結びつけるので、タイトルも重ならない
-        const titles = seed.events.map((e) => e.title);
-        expect(new Set(titles).size).toBe(titles.length);
+        // /api/trial/start は予定のタイトルで id を結びつけるので、支出と結びつける予定のタイトルはほかと重ならない
+        for (const x of seed.expenses) {
+          if (!x.eventKey) continue;
+          const title = seed.events.find((e) => e.key === x.eventKey)!.title;
+          expect(seed.events.filter((e) => e.title === title)).toHaveLength(1);
+        }
+      });
+
+      it("手入力の収入は仕送りだけ（バイト代はシフトから計算する）", () => {
+        expect(seed.incomes).toEqual([{ name: "仕送り", amount: 52000 }]);
+      });
+
+      it("シフトから、給料の見込みが2万〜3万円くらいになる。同じバイト先のシフトは同じ日に重ならない", () => {
+        const jobs = seed.jobs.map((j, i) => ({ id: i + 1, name: j.name, hourly_wage: j.hourlyWage }));
+        const events = seed.events.map((e, i) => ({
+          id: i + 1,
+          title: e.title,
+          kind: e.kind,
+          starts_at: e.startsAt,
+          ends_at: e.endsAt,
+          job_id: e.jobName ? jobs.find((j) => j.name === e.jobName)!.id : null,
+        }));
+        const income = buildShiftIncome(month, events, jobs);
+        expect(income.error).toBeNull();
+        expect(income.excluded).toEqual([]);
+        expect(income.totalAmount).toBeGreaterThanOrEqual(20000);
+        expect(income.totalAmount).toBeLessThanOrEqual(30000);
+
+        const shiftKeys = seed.events
+          .filter((e) => e.kind === "work")
+          .map((e) => `${e.jobName} ${dateOf(e.startsAt)}`);
+        expect(new Set(shiftKeys).size).toBe(shiftKeys.length);
       });
 
       it("金額はどれも0以上の整数（円）", () => {

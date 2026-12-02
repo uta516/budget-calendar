@@ -69,6 +69,7 @@ import {
   type Job,
   type Plan,
 } from "@/lib/supabase";
+import { getShiftIncome, type ShiftIncomeSummary } from "@/lib/supabase";
 
 const ADVICE_REASON: Record<string, string> = {
   "free-plan": "無料版なので AI を呼ばない",
@@ -116,6 +117,142 @@ function bigExpenseText(list: BigExpense[]): string {
 /** 日本時間の今日 "2026-12-01" */
 function thisDay(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+}
+
+/** "2026-12" → "2027-01" */
+function monthAfter(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+/**
+ * バイト先の追加・一覧・削除（#58）。バイト先を登録する画面ができるまで、Google 同期でバイト先が付くかを試すのに使う。
+ * ここで追加したバイト先は本物のデータとして残る（いらなければ「削除」で消す）
+ */
+function JobsPanel() {
+  const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [name, setName] = useState("");
+  const [wage, setWage] = useState("1100");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function run(fn: () => Promise<string | void>) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const done = await fn();
+      setJobs(await getJobs());
+      if (done) setMessage(`✅ ${done}`);
+    } catch (e) {
+      setMessage(`❌ ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2 text-sm">
+      <h2 className="text-lg font-semibold">バイト先（#58。getJobs・addJob・deleteJob）</h2>
+      <p className="text-zinc-600 dark:text-zinc-400">
+        バイト先を登録する画面ができるまでの確認用です。ここで追加したバイト先は残ります（いらなければ削除してください）。
+        いちばん上が「最初に登録したバイト先」です。
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="名前（例：カフェ）"
+          className="rounded border border-zinc-300 px-2 py-1 dark:border-zinc-700"
+        />
+        <input
+          value={wage}
+          onChange={(e) => setWage(e.target.value)}
+          inputMode="numeric"
+          placeholder="時給"
+          className="w-24 rounded border border-zinc-300 px-2 py-1 dark:border-zinc-700"
+        />
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const job = await addJob(name, Number(wage));
+              setName("");
+              return `追加しました：${job.name}（id ${job.id}・時給 ${yen(job.hourly_wage)}）`;
+            })
+          }
+          className="rounded-full bg-foreground px-4 py-1 text-background disabled:opacity-50"
+        >
+          追加
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(async () => undefined)}
+          className="rounded-full border border-zinc-300 px-4 py-1 disabled:opacity-50 dark:border-zinc-700"
+        >
+          一覧を読む
+        </button>
+      </div>
+      {message && <p>{message}</p>}
+      {jobs && (
+        <ul>
+          {jobs.length === 0 && <li>バイト先：なし</li>}
+          {jobs.map((j) => (
+            <li key={j.id} className="flex items-center gap-2">
+              <span>
+                id {j.id}　{j.name}（時給 {yen(j.hourly_wage)}）
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (!window.confirm(`バイト先「${j.name}」を削除します。付いていた予定は残り、バイト先だけ外れます。`)) return;
+                  void run(async () => {
+                    await deleteJob(j.id);
+                    return `削除しました：${j.name}`;
+                  });
+                }}
+                className="text-red-600 underline disabled:opacity-50"
+              >
+                削除
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** 給料の見込み（#58）の中身を見る */
+function ShiftIncomeView({ income }: { income: ShiftIncomeSummary }) {
+  return (
+    <div className="rounded border border-zinc-300 p-2 dark:border-zinc-700">
+      <p className="font-semibold">
+        給料の見込み（{income.month}）：{yen(income.totalAmount)}・バイト先あり（hasJobs）：
+        {income.hasJobs ? "はい" : "いいえ"}
+      </p>
+      {income.error && <p className="text-red-600">❌ {income.error}</p>}
+      <ul>
+        {income.jobs.length === 0 && <li>バイト先ごと：なし</li>}
+        {income.jobs.map((j) => (
+          <li key={j.jobId}>
+            {j.jobName}：{j.shiftCount}回・{Math.round(j.totalMinutes / 6) / 10}時間（深夜{" "}
+            {Math.round(j.nightMinutes / 6) / 10}時間）・時給 {yen(j.hourlyWage)} → {yen(j.amount)}
+          </li>
+        ))}
+      </ul>
+      <p>計算から外れたバイトの予定：{income.excluded.length === 0 ? "なし" : ""}</p>
+      <ul>
+        {income.excluded.map((x) => (
+          <li key={x.eventId}>
+            {x.date}　{x.title}（{x.reason}）
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export default function DataCheck() {
@@ -264,7 +401,7 @@ export default function DataCheck() {
 
     try {
       if ((await getPlan()) !== "paid") {
-        push({ ok: false, label: "プラン", detail: "無料版です。上の「有料版にする」を押してから試してください" });
+        push({ ok: false, label: "プラン", detail: "無料版です。下の「有料版にする」を押してから試してください" });
         return;
       }
       const threshold = await getBigExpenseThreshold();
@@ -309,6 +446,55 @@ export default function DataCheck() {
       // 足した支出が残っていれば消す
       for (const id of added) await deleteExpense(id).catch(() => {});
       setBigRunning(false);
+    }
+  }
+
+  // ───────── こだわりで作り直すか（#55） ─────────
+  const [commitmentResults, setCommitmentResults] = useState<Result[]>([]);
+  const [commitmentRunning, setCommitmentRunning] = useState(false);
+
+  async function tryCommitmentChange() {
+    setCommitmentRunning(true);
+    const results: Result[] = [];
+    const push = (r: Result) => {
+      results.push(r);
+      setCommitmentResults([...results]);
+    };
+    const made = (r: AdviceResult) =>
+      r.source !== "ai" ? `決まった文（${r.reason}）` : r.cached ? "使い回し" : "作り直し（AI を呼んだ）";
+    let addedId: number | null = null;
+
+    try {
+      if ((await getPlan()) !== "paid") {
+        push({ ok: false, label: "プラン", detail: "無料版です。下の「有料版にする」を押してから試してください" });
+        return;
+      }
+      const base = await getAdvice();
+      push({ ok: base.source === "ai", label: "今のアドバイス", detail: made(base) });
+
+      const added = await addCommitment("テストのこだわり", 3000);
+      addedId = added.id;
+      const a1 = await getAdvice();
+      push({
+        ok: a1.source === "ai" && !a1.cached,
+        label: "こだわり「テストのこだわり（月3,000円）」を足す",
+        detail: `${made(a1)}（作り直しになれば成功）`,
+      });
+
+      await deleteCommitment(added.id);
+      addedId = null;
+      const a2 = await getAdvice();
+      push({
+        ok: a2.source === "ai" && !a2.cached,
+        label: "足したこだわりを消す",
+        detail: `${made(a2)}（こだわりが変わったので、作り直しになれば成功）`,
+      });
+    } catch (e) {
+      push({ ok: false, label: "途中で失敗", detail: (e as Error).message });
+    } finally {
+      // 足したこだわりが残っていれば消す
+      if (addedId !== null) await deleteCommitment(addedId).catch(() => {});
+      setCommitmentRunning(false);
     }
   }
 
@@ -829,6 +1015,69 @@ export default function DataCheck() {
       }
     }
 
+    // 給料の見込み（#58）：来月にシフトを作り、増えた額と外れた予定を確かめて、最後に消す。
+    // もとからある予定に左右されないよう、作る前との差で比べる
+    const payMonth = monthAfter(month);
+    const payBefore = await step(`getShiftIncome("${payMonth}")（作る前）`, () => getShiftIncome(payMonth), (r) =>
+      `${yen(r.totalAmount)}・外れた予定 ${r.excluded.length}件`,
+    );
+    const thisBefore = await step(`getShiftIncome("${month}")（作る前）`, () => getShiftIncome(month), (r) =>
+      yen(r.totalAmount),
+    );
+    const payJob = await step("addJob（給料の確認用・時給1,000円）", () => addJob("テストの給料のバイト先", 1000), (j) => `id ${j.id}`);
+    if (payJob && payBefore && thisBefore) {
+      const work = (title: string, startsAt: string, endsAt: string | undefined, jobId?: number) =>
+        addEvent({ title, kind: "work", startsAt, endsAt, estimatedAmount: 0, addToGoogle: false, jobId });
+      const monthStart = `${payMonth}-01T00:00:00+09:00`;
+      // 月をまたぐ勤務：前の月の最後の日 22:00 〜 1日 02:00（どちらの月も2時間ずつ・すべて深夜）
+      const crossStart = new Date(Date.parse(monthStart) - 2 * 60 * 60 * 1000).toISOString();
+      const created: Event[] = [];
+      const make = async (label: string, fn: () => Promise<Event>) => {
+        const e = await step(label, fn, (v) => `id ${v.id}`);
+        if (e) created.push(e);
+        return e;
+      };
+      const cross = await make("addEvent（月をまたぐシフト 22:00〜翌2:00）", () =>
+        work("テストの給料（月またぎ）", crossStart, `${payMonth}-01T02:00:00+09:00`, payJob.id),
+      );
+      const day = await make("addEvent（10:00〜15:00 のシフト）", () =>
+        work("テストの給料（昼）", `${payMonth}-10T10:00:00+09:00`, `${payMonth}-10T15:00:00+09:00`, payJob.id),
+      );
+      const noEnd = await make("addEvent（終了日時なしのシフト）", () =>
+        work("テストの給料（終了なし）", `${payMonth}-11T10:00:00+09:00`, undefined, payJob.id),
+      );
+      const noJob = await make("addEvent（バイト先なしのシフト）", () =>
+        work("テストの給料（バイト先なし）", `${payMonth}-12T10:00:00+09:00`, `${payMonth}-12T12:00:00+09:00`),
+      );
+
+      if (cross && day && noEnd && noJob) {
+        // 2時間 × 1,000円 × 1.25 ＝ 2,500円（月またぎの来月の分）＋ 5時間 × 1,000円 ＝ 5,000円
+        await step(`getShiftIncome("${payMonth}")（増えた額と外れた予定）`, () => getShiftIncome(payMonth), (r) => {
+          const added = r.totalAmount - payBefore.totalAmount;
+          if (added !== 7500) throw new Error(`増えた額が ${yen(added)} です（7,500円のはず）`);
+          const crossShift = r.shifts.find((s) => s.eventId === cross.id);
+          if (crossShift?.amount !== 2500) {
+            throw new Error(`月またぎのシフトが ${crossShift ? yen(crossShift.amount) : "入っていません"}（2,500円のはず）`);
+          }
+          const reasonOf = (id: number) => r.excluded.find((x) => x.eventId === id)?.reason;
+          if (reasonOf(noEnd.id) !== "終了日時なし" || reasonOf(noJob.id) !== "バイト先未設定") {
+            throw new Error(`外れた理由が違います：${reasonOf(noEnd.id)}・${reasonOf(noJob.id)}`);
+          }
+          if (!r.hasJobs || r.error) throw new Error(`hasJobs ${r.hasJobs}・error ${r.error}`);
+          return `+${yen(added)}（月またぎ 2,500円 ＋ 昼 5,000円）・外れた予定：終了日時なし・バイト先未設定`;
+        });
+        await step(`getShiftIncome("${month}")（月またぎの今月の分）`, () => getShiftIncome(month), (r) => {
+          const added = r.totalAmount - thisBefore.totalAmount;
+          if (added !== 2500) throw new Error(`増えた額が ${yen(added)} です（2,500円のはず）`);
+          return `+${yen(added)}（22:00〜24:00 の2時間 × 1.25倍）`;
+        });
+      }
+      for (const e of created) {
+        await step(`deleteEvent（${e.title}）`, () => deleteEvent(e.id), () => "削除しました");
+      }
+    }
+    if (payJob) await step("deleteJob（給料の確認用）", () => deleteJob(payJob.id), () => "削除しました");
+
     setRunning(false);
   }
 
@@ -915,6 +1164,10 @@ export default function DataCheck() {
         <section className="flex flex-col gap-2 text-sm">
           <h3 className="font-semibold">getHomeSummary()（今日 {home.today}）</h3>
           <ul>
+            <li>
+              今月の収入：{yen(home.incomeTotal)}（手入力 {yen(home.manualIncomeTotal)} ＋ 給料の見込み{" "}
+              {yen(home.shiftIncome.totalAmount)}）
+            </li>
             <li>今月自由に使えるお金：{yen(home.freeMoney)}</li>
             <li>今月あと使えるお金：{yen(home.monthLeft)}</li>
             <li>今週の予算：{yen(home.weekBudget)}・今週使った額：{yen(home.weekSpent)}・今週あと：{yen(home.weekLeft)}</li>
@@ -933,6 +1186,7 @@ export default function DataCheck() {
             </li>
             <li>普段使いに回せるお金：{yen(home.dailyMoney)}</li>
           </ul>
+          <ShiftIncomeView income={home.shiftIncome} />
           <table className="w-full text-left">
             <thead>
               <tr>
@@ -972,7 +1226,10 @@ export default function DataCheck() {
         <section className="flex flex-col gap-2 text-sm">
           <h3 className="font-semibold">getBudgetSummary()（{budget.month}）</h3>
           <ul>
-            <li>今月の収入合計：{yen(budget.incomeTotal)}</li>
+            <li>
+              今月の収入合計：{yen(budget.incomeTotal)}（手入力 {yen(budget.manualIncomeTotal)} ＋ 給料の見込み{" "}
+              {yen(budget.shiftIncome.totalAmount)}）
+            </li>
             <li>今月あと使えるお金：{yen(budget.monthLeft)}</li>
             <li>カテゴリなしの支出：{yen(budget.uncategorizedSpent)}</li>
             <li>
@@ -981,6 +1238,7 @@ export default function DataCheck() {
                 `（${budget.uncategorizedPlannedEvents.map((e) => e.title).join("・")}）`}
             </li>
           </ul>
+          <ShiftIncomeView income={budget.shiftIncome} />
           <table className="w-full text-left">
             <thead>
               <tr>
@@ -1018,9 +1276,14 @@ export default function DataCheck() {
 
       <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
 
+      <JobsPanel />
+
+      <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
+
       <h2 className="text-lg font-semibold">Googleカレンダーの同期（{thisMonth()}）</h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Googleカレンダーの今月の予定を、アプリの予定に同期します。新しい予定は種類 other・予想金額 0円で入ります。
+        Googleカレンダーの今月の予定を、アプリの予定に同期します。新しい予定は、タイトルから種類・予想金額を入れます（当てはまらなければ
+        other・0円）。タイトルに登録したバイト先の名前があればバイト（work）になり、バイトの予定にはバイト先が付きます（#58）。
       </p>
       <button
         type="button"
@@ -1043,7 +1306,8 @@ export default function DataCheck() {
                 <span className="font-mono">{formatDateTime(e.starts_at)}</span>　{e.title}
                 <span className="text-zinc-500">
                   （{e.kind}・{e.estimated_amount.toLocaleString()}円
-                  {e.google_event_id ? "・Google" : "・手入力"}）
+                  {e.google_event_id ? "・Google" : "・手入力"}
+                  {e.kind === "work" ? `・job_id ${e.job_id ?? "なし"}` : ""}）
                 </span>
               </li>
             ))}
@@ -1188,6 +1452,28 @@ export default function DataCheck() {
       </button>
       <ul className="flex flex-col gap-2 text-sm">
         {bigResults.map((r, i) => (
+          <li key={i} className="break-all">
+            {r.ok ? "✅" : "❌"} <span className="font-mono font-semibold">{r.label}</span>：{r.detail}
+          </li>
+        ))}
+      </ul>
+
+      <h3 className="font-semibold">こだわりで作り直すか（#55）</h3>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        有料版（またはお試し）で試します。今のアドバイスを読んでから、こだわり「テストのこだわり（月3,000円）」を足して作り直しになること、
+        消して作り直しになることを順に確かめ、足したこだわりは最後に消します。<strong>本物の AI を2回使います</strong>
+        （今日のアドバイスがまだ無いときは、最初にもう1回）。先にホームを開いておくと、最初の1回は使い回しになります。
+      </p>
+      <button
+        type="button"
+        onClick={tryCommitmentChange}
+        disabled={commitmentRunning}
+        className="self-start rounded-full bg-foreground px-5 py-2 text-background disabled:opacity-50"
+      >
+        {commitmentRunning ? "実行中…" : "こだわりで作り直すか試す"}
+      </button>
+      <ul className="flex flex-col gap-2 text-sm">
+        {commitmentResults.map((r, i) => (
           <li key={i} className="break-all">
             {r.ok ? "✅" : "❌"} <span className="font-mono font-semibold">{r.label}</span>：{r.detail}
           </li>

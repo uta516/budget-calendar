@@ -116,7 +116,8 @@ export async function POST() {
     .select("id, title");
   if (eventError) return fail("予定の追加", eventError.message);
 
-  // 見本データの予定のタイトルは重ならないので、タイトルで key と id を結びつける（戻りの順番には頼らない）
+  // 支出と結びつける予定のタイトルはほかと重ならない（trialSeed のテストで確かめている）ので、
+  // タイトルで key と id を結びつける（戻りの順番には頼らない）。シフトはタイトルが重なるが、支出とは結びつけない
   const idByTitle = new Map(events.map((e) => [e.title, e.id]));
   const eventId = new Map(seed.events.map((e) => [e.key, idByTitle.get(e.title)]));
   const categoryId = new Map(categories.map((c) => [c.name, c.id]));
