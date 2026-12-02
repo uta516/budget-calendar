@@ -192,12 +192,11 @@ async function syncMonth(
       .from("events")
       // 新しい予定だけ、タイトルから種類と予想金額を入れる。
       // ignoreDuplicates（ぶつかったら何もしない）なので、すでにある予定の種類・金額は変わらない
-      // バイト（work）になった予定には、バイト先も自動で付ける（#58）
+      // タイトルに登録したバイト先の名前があればバイトにし、バイトの予定にはバイト先も自動で付ける（#58）
       .upsert(
-        toInsert.map(({ google_event_id, ...times }) => {
-          const row = newGoogleEventRow(google_event_id, times, userId);
-          return { ...row, job_id: row.kind === "work" ? pickJobForTitle(row.title, jobs) : null };
-        }),
+        toInsert.map(({ google_event_id, ...times }) =>
+          newGoogleEventRow(google_event_id, times, userId, jobs),
+        ),
         { onConflict: "user_id,google_event_id", ignoreDuplicates: true },
       )
       .select("id")

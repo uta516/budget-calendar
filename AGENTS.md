@@ -42,6 +42,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - ホーム（summary.ts）が allocateDailyBudget に渡すもの：対象日は今日〜（日曜と月末の早いほう）。予定は対象日に始まるもののうち、work・予想0円・記録済み（event_id で支出が結びついている）を外したもの。何日もまたぐ予定は始まる日の分。翌月の日の目安は0
 - Google 同期は、新しく保存する予定にだけ estimateEvent で種類と予想金額を入れる。すでにある予定の種類・金額は変えない
+  - そのとき estimateEvent が other か work で、タイトルに登録したバイト先の名前があれば、work・0円にしてそのバイト先を付ける（1文字の名前はタイトル全体がその名前のときだけ。言葉で決まった種類は変えない。src/app/api/calendar/_lib/newEventRow.ts）
 
 - 週は月曜はじまり
 - 月をまたぐ週は、今日がある月の数字で計算する
