@@ -9,6 +9,7 @@ import TitleField from "@/components/event/TitleField";
 import KindPicker from "@/components/event/KindPicker";
 import DateTimeFields from "@/components/event/DateTimeFields";
 import AmountField from "@/components/event/AmountField";
+import AiEstimateButton from "@/components/event/AiEstimateButton";
 import { estimateEventAmount } from "@/lib/budget";
 import GoogleAddNotice, { type SavedNotice } from "@/components/event/GoogleAddNotice";
 import { checkEventForm, toJstIso } from "@/components/event/validateEvent";
@@ -149,6 +150,17 @@ export default function NewEventPage() {
           autoFrom={autoKind ? KIND_STYLES[autoKind].label : null}
           onChange={(text) => {
             setAmountText(text);
+            setAutoKind(null);
+            setWarning(null);
+          }}
+        />
+
+        {/* 有料版（お試しの人も）だけに出る。押したときだけ AI で種類と金額を予想する（#57） */}
+        <AiEstimateButton
+          title={title}
+          onResult={(r) => {
+            setKind(r.kind);
+            setAmountText(String(r.estimatedAmount));
             setAutoKind(null);
             setWarning(null);
           }}
