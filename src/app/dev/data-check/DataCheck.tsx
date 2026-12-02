@@ -42,7 +42,7 @@ import {
 
 import { clearDemoData, seedDemoData } from "./seed";
 import { buildTrialSeed, type TrialSeed } from "@/lib/supabase/trialSeed";
-import { getAdvice, type AdviceResult } from "@/lib/ai/advice";
+import { getAdvice, type AdviceResult, type BigExpense } from "@/lib/ai/advice";
 import {
   getEventActuals,
   getKindAverages,
@@ -105,6 +105,12 @@ function formatDateTime(iso: string): string {
 function thisMonth(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** 大きな出費の一覧を1行の文にする */
+function bigExpenseText(list: BigExpense[]): string {
+  if (list.length === 0) return "なし";
+  return list.map((x) => `${x.date.slice(5)} ${x.name}（${x.type}・${x.amount.toLocaleString()}円）`).join("、");
 }
 
 /** 日本時間の今日 "2026-12-01" */
@@ -241,6 +247,71 @@ export default function DataCheck() {
   }
 
   /** 無料版・有料版で getAdvice を試し、最後に元のプランに戻す */
+  // ───────── 大きな出費で作り直すか（#56） ─────────
+  const [bigResults, setBigResults] = useState<Result[]>([]);
+  const [bigRunning, setBigRunning] = useState(false);
+
+  async function tryBigExpense() {
+    setBigRunning(true);
+    const results: Result[] = [];
+    const push = (r: Result) => {
+      results.push(r);
+      setBigResults([...results]);
+    };
+    const made = (r: AdviceResult) =>
+      r.source !== "ai" ? `決まった文（${r.reason}）` : r.cached ? "使い回し" : "作り直し（AI を呼んだ）";
+    const added: number[] = [];
+
+    try {
+      if ((await getPlan()) !== "paid") {
+        push({ ok: false, label: "プラン", detail: "無料版です。上の「有料版にする」を押してから試してください" });
+        return;
+      }
+      const threshold = await getBigExpenseThreshold();
+      const categoryId = (await getCategories())[0]?.id;
+      if (categoryId === undefined) {
+        push({ ok: false, label: "カテゴリ", detail: "カテゴリが無いので試せません" });
+        return;
+      }
+
+      const base = await getAdvice();
+      push({ ok: base.source === "ai", label: "今のアドバイス", detail: `${made(base)}・大きな出費：${bigExpenseText(base.bigExpenses ?? [])}` });
+
+      const small = await addExpense({ amount: 100, categoryId });
+      added.push(small.id);
+      const a1 = await getAdvice();
+      push({
+        ok: a1.source === "ai" && a1.cached,
+        label: "小さな支出（100円）を足す",
+        detail: `${made(a1)}（使い回しになれば成功）`,
+      });
+
+      const big = await addExpense({ amount: threshold, categoryId });
+      added.push(big.id);
+      const a2 = await getAdvice();
+      const listed = (a2.bigExpenses ?? []).some((x) => x.type === "支出" && x.amount === threshold);
+      push({
+        ok: a2.source === "ai" && !a2.cached && listed,
+        label: `大きな出費の金額ちょうど（${yen(threshold)}）の支出を足す`,
+        detail: `${made(a2)}・一覧に入った：${listed ? "はい" : "いいえ"}（作り直しになれば成功）`,
+      });
+
+      for (const id of added.splice(0)) await deleteExpense(id);
+      const a3 = await getAdvice();
+      push({
+        ok: a3.source === "ai" && !a3.cached,
+        label: "足した2つを消す",
+        detail: `${made(a3)}（大きな出費が消えたので、作り直しになれば成功）`,
+      });
+    } catch (e) {
+      push({ ok: false, label: "途中で失敗", detail: (e as Error).message });
+    } finally {
+      // 足した支出が残っていれば消す
+      for (const id of added) await deleteExpense(id).catch(() => {});
+      setBigRunning(false);
+    }
+  }
+
   async function tryPlans() {
     setPlanRunning(true);
     const results: Result[] = [];
@@ -1091,8 +1162,37 @@ export default function DataCheck() {
           )}
           {advice.plan && <p>プラン：{advice.plan === "paid" ? "有料版（paid）" : "無料版（free）"}</p>}
           {advice.remainingToday !== null && <p>今日あと {advice.remainingToday} 回作り直せます</p>}
+          {advice.bigExpenses && (
+            <p>
+              大きな出費（この一覧が変わったときだけ作り直す）：
+              {advice.bigExpenses.length === 0 ? "なし" : bigExpenseText(advice.bigExpenses)}
+            </p>
+          )}
         </div>
       )}
+
+      <h3 className="font-semibold">大きな出費で作り直すか（#56）</h3>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        有料版（またはお試し）で試します。今のアドバイスを読んでから、小さな支出（100円）を足して使い回しになること、
+        大きな出費の金額ちょうどの支出を足して作り直しになること、2つを消して作り直しになることを順に確かめ、
+        足した支出は最後に消します。<strong>本物の AI を2回使います</strong>（今日のアドバイスがまだ無いときは、最初にもう1回）。
+        先にホームを開いておくと、最初の1回は使い回しになります。
+      </p>
+      <button
+        type="button"
+        onClick={tryBigExpense}
+        disabled={bigRunning}
+        className="self-start rounded-full bg-foreground px-5 py-2 text-background disabled:opacity-50"
+      >
+        {bigRunning ? "実行中…" : "大きな出費で作り直すか試す"}
+      </button>
+      <ul className="flex flex-col gap-2 text-sm">
+        {bigResults.map((r, i) => (
+          <li key={i} className="break-all">
+            {r.ok ? "✅" : "❌"} <span className="font-mono font-semibold">{r.label}</span>：{r.detail}
+          </li>
+        ))}
+      </ul>
 
       <h3 className="font-semibold">プラン（無料版・有料版）</h3>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">

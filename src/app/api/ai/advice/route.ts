@@ -1,7 +1,14 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { toJstDate } from "@/lib/supabase/month";
+import { JST_OFFSET, monthDateRange, toJstDate } from "@/lib/supabase/month";
+import type { DataClient } from "@/lib/supabase/helpers";
+import {
+  addDays,
+  BIG_EXPENSE_EVENT_DAYS,
+  bigExpensesKey,
+  findBigExpenses,
+  type BigExpense,
+} from "@/lib/ai/bigExpenses";
 import { getHomeSummary } from "@/lib/summary";
 import { generateJson, GeminiError, hasGeminiKey } from "@/lib/ai/gemini";
 import {
@@ -15,7 +22,7 @@ import {
 import { fallbackAdvice } from "@/lib/ai/fallback";
 import { adviceMode, cheerMessage } from "@/lib/ai/cheer";
 import type { AdviceFallbackReason, AdviceResult } from "@/lib/ai/advice";
-import { getPlan, type Plan } from "@/lib/supabase/settings";
+import { getBigExpenseThreshold, getPlan, type Plan } from "@/lib/supabase/settings";
 
 /** AI での作り直しは、1人1日この回数まで（失敗した回も数える） */
 const DAILY_AI_LIMIT = 10;
@@ -27,9 +34,46 @@ function errorResponse(status: number, message: string) {
   return NextResponse.json({ error: message, needsRelogin: status === 401 }, { status });
 }
 
-/** AI に渡すデータの指紋。データが変わったら作り直すために使う */
-function dataHash(input: AdviceInput): string {
-  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+/**
+ * 大きな出費の一覧（#56）を読む。しきい値は settings の big_expense_threshold（無ければ 10000）。
+ * 予定は今日〜13日後（2週間）、支出は今月。読めなければ null（呼ぶ側で AI を呼ばない側に倒す）
+ */
+async function loadBigExpenses(supabase: DataClient, today: string): Promise<BigExpense[] | null> {
+  try {
+    const threshold = await getBigExpenseThreshold(supabase);
+    const { from, to } = monthDateRange(today.slice(0, 7));
+    const [events, expenses] = await Promise.all([
+      supabase
+        .from("events")
+        .select("title, kind, starts_at, estimated_amount")
+        .gte("starts_at", `${today}T00:00:00${JST_OFFSET}`)
+        .lt("starts_at", `${addDays(today, BIG_EXPENSE_EVENT_DAYS)}T00:00:00${JST_OFFSET}`)
+        .gte("estimated_amount", threshold)
+        .neq("kind", "work"),
+      supabase
+        .from("expenses")
+        .select("amount, spent_on, categories(name), events(title)")
+        .gte("spent_on", from)
+        .lt("spent_on", to)
+        .gte("amount", threshold),
+    ]);
+    if (events.error) throw events.error;
+    if (expenses.error) throw expenses.error;
+    return findBigExpenses(
+      events.data,
+      expenses.data.map((x) => ({
+        amount: x.amount,
+        spent_on: x.spent_on,
+        categoryName: x.categories?.name ?? null,
+        eventTitle: x.events?.title ?? null,
+      })),
+      today,
+      threshold,
+    );
+  } catch (e) {
+    console.error("[ai-advice] 大きな出費の読み込みに失敗:", (e as Error).message);
+    return null;
+  }
 }
 
 /**
@@ -38,10 +82,14 @@ function dataHash(input: AdviceInput): string {
  * - 無料版（plan が free）は AI を呼ばず、決まった応援の言葉を返す（source: "cheer"、reason: "free-plan"）。
  *   プランを読めなかったときも AI を呼ばない（reason: "error"）
  * - 以下は有料版（paid）だけ
- * - 今日（日本時間）・同じデータなら、保存したアドバイスを使い回す（AI を呼ばない）
- * - データが変わったら AI で作り直す（1人1日10回まで。失敗も数える）
- * - お試し（匿名ログイン）の人は1人1日3回まで。ほかのお試しの人が今日・同じデータで作ったアドバイス（trial_advice）があれば、
+ * - 作り直すのは、その日のアドバイスがまだ無い（日付が変わった）ときと、前に作ったときから
+ *   大きな出費（#56。予定は今日〜2週間でしきい値以上、支出は今月でしきい値以上）が増えた・変わった・消えたときだけ。
+ *   小さな出費が変わっただけなら、その日のアドバイスを使い回す（AI を呼ばない）。
+ *   比べるのは大きな出費の一覧の指紋（ai_advice.data_hash に入れる）
+ * - 作り直しは1人1日10回まで（失敗も数える）
+ * - お試し（匿名ログイン）の人は1人1日3回まで。ほかのお試しの人が今日・同じ大きな出費の一覧で作ったアドバイス（trial_advice）があれば、
  *   AI を呼ばずに使い回す（お試しの見本データは全員同じ形なので、何十人いても AI を呼ぶ回数が少なくて済む）
+ * - AI には、ホームのまとめ（toAdviceInput）に大きな出費の一覧（bigExpenses）を足して渡す
  * - AI が使えないときは、決まった文を返す（source: "fallback"）
  * 戻り値：AdviceResult（src/lib/ai/advice.ts）
  */
@@ -89,7 +137,13 @@ export async function POST() {
     console.error("[ai-advice] ホームのまとめの読み込みに失敗:", (e as Error).message);
     return errorResponse(500, "アドバイスに使うデータの読み込みに失敗しました");
   }
-  const hash = dataHash(input);
+  // 大きな出費の一覧と、その指紋（作り直すかを決める）。読めなければ null
+  const bigExpenses = await loadBigExpenses(supabase, today);
+  const hash = bigExpenses ? bigExpensesKey(bigExpenses) : null;
+  // AI に渡すデータ：ホームのまとめ ＋ 大きな出費の一覧
+  //（AdviceInput の型に bigExpenses を足すのは計算担当。足すまではここで付け足して渡す。
+  //  buildAdvicePrompt はデータをまるごと JSON にして渡すので、AI には届く）
+  const aiInput: AdviceInput & { bigExpenses: BigExpense[] } = { ...input, bigExpenses: bigExpenses ?? [] };
 
   const fallback = (reason: AdviceFallbackReason, used: number): NextResponse => {
     const result: AdviceResult = {
@@ -99,6 +153,7 @@ export async function POST() {
       reason,
       cached: false,
       remainingToday: Math.max(0, limit - used),
+      bigExpenses: bigExpenses ?? undefined,
     };
     return NextResponse.json(result);
   };
@@ -117,18 +172,23 @@ export async function POST() {
   }
 
   const used = saved?.ai_count ?? 0;
-  if (saved?.advice && saved.data_hash === hash) {
+  // その日のアドバイスがあり、大きな出費の一覧が前と同じなら使い回す（小さな出費の変化では作り直さない）。
+  // 大きな出費を読めなかったときも、あれば使い回す（作り直すかを決められないので、AI を呼ばない側に倒す）
+  if (saved?.advice && (hash === null || saved.data_hash === hash)) {
     const result: AdviceResult = {
       advice: saved.advice,
       source: "ai",
       plan,
       cached: true,
       remainingToday: Math.max(0, limit - used),
+      bigExpenses: bigExpenses ?? undefined,
     };
     return NextResponse.json(result);
   }
+  if (hash === null) return fallback("error", used);
+  if (saved?.advice) console.log("[ai-advice] 大きな出費が変わったので作り直します");
 
-  // お試しの人：ほかのお試しの人が、今日・同じデータで作ったアドバイスがあれば使い回す（AI を呼ばない・回数も数えない）
+  // お試しの人：ほかのお試しの人が、今日・同じ大きな出費の一覧で作ったアドバイスがあれば使い回す（AI を呼ばない・回数も数えない）
   if (isTrial) {
     const { data: shared, error: sharedError } = await supabase
       .from("trial_advice")
@@ -147,6 +207,7 @@ export async function POST() {
         plan,
         cached: true,
         remainingToday: Math.max(0, limit - used),
+        bigExpenses: bigExpenses ?? undefined,
       };
       return NextResponse.json(result);
     }
@@ -168,7 +229,7 @@ export async function POST() {
   }
 
   try {
-    const { system, prompt } = buildAdvicePrompt(input);
+    const { system, prompt } = buildAdvicePrompt(aiInput);
     const answer = await generateJson<AdviceResponse>(prompt, ADVICE_SCHEMA, {
       system,
       temperature: 0.4,
@@ -189,7 +250,7 @@ export async function POST() {
       console.error("[ai-advice] アドバイスの保存に失敗:", saveError.message);
     }
     if (isTrial) {
-      // ほかのお試しの人も使い回せるように入れる（同じ日・同じデータがもうあれば、先に入れたほうを残す）
+      // ほかのお試しの人も使い回せるように入れる（同じ日・同じ大きな出費の一覧がもうあれば、先に入れたほうを残す）
       const { error: shareError } = await supabase
         .from("trial_advice")
         .upsert({ advice_date: today, data_hash: hash, advice }, { onConflict: "advice_date,data_hash", ignoreDuplicates: true });
@@ -202,6 +263,7 @@ export async function POST() {
       plan,
       cached: false,
       remainingToday: Math.max(0, limit - (used + 1)),
+      bigExpenses: bigExpenses ?? undefined,
     };
     return NextResponse.json(result);
   } catch (e) {

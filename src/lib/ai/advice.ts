@@ -1,6 +1,10 @@
 // 画面から呼ぶ、先読みアドバイスの関数（データ・連携の担当）
 // "use client" のコンポーネントから呼ぶ。AI の鍵はサーバー側だけで使う
 
+import type { BigExpense } from "./bigExpenses";
+
+export type { BigExpense } from "./bigExpenses";
+
 /** 決まった文（または応援の言葉）になった理由 */
 export type AdviceFallbackReason =
   | "free-plan" // 無料版なので AI を呼ばなかった（source は "cheer"）
@@ -21,8 +25,13 @@ export type AdviceResult = {
   plan: "free" | "paid" | null;
   /** 決まった文・応援の言葉になった理由 */
   reason?: AdviceFallbackReason;
-  /** 今日すでに作ったアドバイスを使い回したか（データが変わっていないとき） */
+  /** 今日すでに作ったアドバイスを使い回したか（大きな出費が変わっていないとき） */
   cached: boolean;
+  /**
+   * 大きな出費の一覧（有料版だけ。予定は今日〜2週間、支出は今月で、しきい値以上）。
+   * この一覧が変わったときだけ、その日のアドバイスを作り直す
+   */
+  bigExpenses?: BigExpense[];
   /** 今日あと何回 AI で作り直せるか */
   remainingToday: number | null;
   /** 取得そのものに失敗したときの日本語のメッセージ */
@@ -65,6 +74,7 @@ export async function getAdvice(): Promise<AdviceResult> {
       reason: body.reason,
       cached: body.cached ?? false,
       remainingToday: body.remainingToday ?? null,
+      bigExpenses: body.bigExpenses,
     };
   } catch {
     return failed("アドバイスの取得に失敗しました（通信エラー）");
