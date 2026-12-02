@@ -209,8 +209,10 @@ describe("buildHomeSummary（予定分を取り分けた日ごとの目安）", 
       "2026-12-06",
     ]);
     expect(home.plannedTotal).toBe(0);
-    // 今週あと 7,000円が、月末の1日に全部入る（PR で計算担当に知らせる点）
-    expect(home.todayGuide).toBe(7000);
+    // 今週の予算は、月曜〜日曜のうち今日の月（11月）に入る日数分だけ（#68・#53）。
+    // 11/30（月）の週で11月の日は1日なので、30,000円 ÷ 30日 × 1日 ＝ 1,000円。それが月末の1日に入る
+    expect(home.weekBudget).toBe(1000);
+    expect(home.todayGuide).toBe(1000);
     const dec2 = home.days.find((d) => d.date === "2026-12-02")!;
     expect(dec2).toMatchObject({
       inMonth: false,
