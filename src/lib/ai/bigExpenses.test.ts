@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  bigExpensesKey,
   findBigExpenses,
   type BigExpenseEventRow,
   type BigExpenseExpenseRow,
 } from "./bigExpenses";
+import { adviceKey } from "./adviceKey";
 
 const TODAY = "2026-12-02";
 
@@ -89,18 +89,19 @@ describe("findBigExpenses（大きな出費の一覧）", () => {
   });
 });
 
-describe("bigExpensesKey（一覧の指紋）", () => {
+describe("adviceKey と大きな出費（一覧の指紋）", () => {
+  const key = (list: ReturnType<typeof findBigExpenses>) => adviceKey({ bigExpenses: list, commitments: [], promptVersion: 1 });
   const events = [event("2026-12-05", 15000, "旅行"), event("2026-12-10", 12000, "ライブ", "fun")];
   const expenses = [expense("2026-12-01", 20000, "家電")];
-  const base = bigExpensesKey(findBigExpenses(events, expenses, TODAY, 10000));
+  const base = key(findBigExpenses(events, expenses, TODAY, 10000));
 
   it("取り出す順番が変わっても同じ", () => {
-    expect(bigExpensesKey(findBigExpenses([...events].reverse(), expenses, TODAY, 10000))).toBe(base);
+    expect(key(findBigExpenses([...events].reverse(), expenses, TODAY, 10000))).toBe(base);
   });
 
   it("小さな出費が増えても同じ（作り直さない）", () => {
     const more = findBigExpenses([...events, event("2026-12-04", 800, "カフェ", "meal")], [...expenses, expense("2026-12-02", 500)], TODAY, 10000);
-    expect(bigExpensesKey(more)).toBe(base);
+    expect(key(more)).toBe(base);
   });
 
   it("大きな出費が増えた・金額が変わった・名前が変わった・消えたら変わる", () => {
@@ -109,11 +110,11 @@ describe("bigExpensesKey（一覧の指紋）", () => {
     const renamed = findBigExpenses([event("2026-12-05", 15000, "温泉旅行"), events[1]], expenses, TODAY, 10000);
     const removed = findBigExpenses([events[0]], expenses, TODAY, 10000);
     for (const list of [added, changed, renamed, removed]) {
-      expect(bigExpensesKey(list)).not.toBe(base);
+      expect(key(list)).not.toBe(base);
     }
   });
 
   it("しきい値を変えて一覧が変われば、指紋も変わる", () => {
-    expect(bigExpensesKey(findBigExpenses(events, expenses, TODAY, 13000))).not.toBe(base);
+    expect(key(findBigExpenses(events, expenses, TODAY, 13000))).not.toBe(base);
   });
 });

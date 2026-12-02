@@ -2,8 +2,6 @@
 // サーバー（/api/ai/advice）から使う。画面からは型（BigExpense）だけを import する
 // vitest から読めるように、"@/" を使わずに書く
 
-import { createHash } from "node:crypto";
-
 /** 大きな出費の予定を見る期間（今日を含めて何日分）。今日〜13日後の2週間 */
 export const BIG_EXPENSE_EVENT_DAYS = 14;
 
@@ -82,12 +80,4 @@ export function findBigExpenses(
   );
 }
 
-/**
- * 大きな出費の一覧の指紋。一覧が同じなら同じ、増えた・変わった・消えたら変わる。
- * この指紋が前と同じなら、その日のアドバイスを使い回す（小さな出費の変化では作り直さない）
- */
-export function bigExpensesKey(list: readonly BigExpense[]): string {
-  return createHash("sha256")
-    .update(JSON.stringify(list.map((x) => [x.date, x.type, x.amount, x.name])))
-    .digest("hex");
-}
+// 作り直すかを決める指紋は adviceKey.ts（大きな出費・こだわり・指示の版から作る）
