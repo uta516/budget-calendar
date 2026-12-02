@@ -13,10 +13,16 @@ export function monthLeft(free: number, spentThisMonth: number): number {
   return free - spentThisMonth;
 }
 
-/** 今週の予算 */
+/** 月曜〜日曜のうち、今日の月に含まれる日数分の予算。最後に10円単位で切り捨てる。 */
 export function weekBudget(free: number, today: Date): number {
   const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-  return Math.floor(((free / daysInMonth) * 7) / 10) * 10;
+  // 月内の日番号で週の範囲を表す。前月なら0以下、翌月なら月の日数を超える。
+  const monday = today.getDate() - ((today.getDay() + 6) % 7);
+  const firstDay = Math.max(1, monday);
+  const lastDay = Math.min(daysInMonth, monday + 6);
+  // ミリ秒差を使わず、夏時間に影響されない暦の日数として数える。
+  const daysInWeekAndMonth = lastDay - firstDay + 1;
+  return Math.floor(((free / daysInMonth) * daysInWeekAndMonth) / 10) * 10;
 }
 
 /** 今週あと使えるお金 */
