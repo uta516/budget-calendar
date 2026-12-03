@@ -15,7 +15,7 @@ function timeText(e: Event): string {
   return e.ends_at ? `${jstTime(e.starts_at)}〜${jstTime(e.ends_at)}` : jstTime(e.starts_at);
 }
 
-// 選んだ日の予定と予想金額の一覧
+// 選んだ日の予定と予想金額の一覧。予定を押すと変更・削除の画面を開く
 export default function DayEventList({ date, events }: Props) {
   const total = events
     .filter((e) => e.kind !== "work")
@@ -40,26 +40,34 @@ export default function DayEventList({ date, events }: Props) {
             const style = kindStyle(e.kind);
             const isWork = e.kind === "work";
             return (
-              <li key={e.id} className="flex items-start gap-3 py-3">
-                <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${style.dotClass}`} aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-bold">{e.title}</p>
-                  <p className="mt-0.5 text-xs text-zinc-500">
-                    {timeText(e)}・{style.label}
-                    {e.google_event_id && "・Googleカレンダー"}
-                  </p>
-                </div>
-                <p
-                  className={`shrink-0 font-bold ${
-                    isWork ? "text-teal-700" : e.estimated_amount > 0 ? "text-orange-600" : "text-zinc-400"
-                  }`}
+              <li key={e.id}>
+                <Link
+                  href={`/events/edit?id=${e.id}&date=${date}`}
+                  className="-mx-2 flex items-start gap-3 rounded-xl px-2 py-3 hover:bg-zinc-50"
                 >
-                  {isWork
-                    ? "バイト"
-                    : e.estimated_amount > 0
-                      ? `−${e.estimated_amount.toLocaleString("ja-JP")}円`
-                      : "金額未設定"}
-                </p>
+                  <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${style.dotClass}`} aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold">{e.title}</p>
+                    <p className="mt-0.5 text-xs text-zinc-500">
+                      {timeText(e)}・{style.label}
+                      {e.google_event_id && "・Googleカレンダー"}
+                    </p>
+                  </div>
+                  <p
+                    className={`shrink-0 font-bold ${
+                      isWork ? "text-teal-700" : e.estimated_amount > 0 ? "text-orange-600" : "text-zinc-400"
+                    }`}
+                  >
+                    {isWork
+                      ? "バイト"
+                      : e.estimated_amount > 0
+                        ? `−${e.estimated_amount.toLocaleString("ja-JP")}円`
+                        : "金額未設定"}
+                  </p>
+                  <span className="mt-0.5 shrink-0 text-zinc-300" aria-hidden>
+                    ›
+                  </span>
+                </Link>
               </li>
             );
           })}
