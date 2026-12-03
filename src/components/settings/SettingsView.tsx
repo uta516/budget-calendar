@@ -2,6 +2,7 @@
 
 import type { GoalInput, Plan } from "@/lib/supabase";
 import AccountCard from "./AccountCard";
+import BigExpenseCard from "./BigExpenseCard";
 import GoalForm from "./GoalForm";
 import MoneyListCard from "./MoneyListCard";
 import type { MoneyItem } from "./MoneyItemRow";
@@ -21,12 +22,15 @@ type Props = {
   jobs: MoneyItem[];
   /** こだわり（amount は月にだいたいいくら） */
   commitments: MoneyItem[];
+  /** 大きな出費の金額（円） */
+  bigExpenseThreshold: number;
   goal: GoalInput | null;
   onSavePlan: (plan: Plan) => Promise<void>;
   incomeActions: ListActions;
   fixedCostActions: ListActions;
   jobActions: ListActions;
   commitmentActions: ListActions;
+  onSaveBigExpenseThreshold: (amount: number) => Promise<void>;
   onSaveGoal: (goal: GoalInput) => Promise<void>;
 };
 
@@ -39,12 +43,14 @@ export default function SettingsView({
   fixedCosts,
   jobs,
   commitments,
+  bigExpenseThreshold,
   goal,
   onSavePlan,
   incomeActions,
   fixedCostActions,
   jobActions,
   commitmentActions,
+  onSaveBigExpenseThreshold,
   onSaveGoal,
 }: Props) {
   return (
@@ -102,6 +108,7 @@ export default function SettingsView({
         onUpdate={commitmentActions.update}
         onDelete={commitmentActions.remove}
       />
+      <BigExpenseCard initial={bigExpenseThreshold} onSave={onSaveBigExpenseThreshold} />
       <GoalForm initial={goal} onSave={onSaveGoal} />
       <AccountCard />
     </>

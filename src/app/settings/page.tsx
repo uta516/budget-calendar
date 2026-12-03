@@ -11,11 +11,13 @@ import {
   deleteIncome,
   deleteJob,
   getCommitments,
+  getBigExpenseThreshold,
   getFixedCosts,
   getGoal,
   getIncomes,
   getJobs,
   getPlan,
+  saveBigExpenseThreshold,
   saveGoal,
   savePlan,
   updateCommitment,
@@ -36,6 +38,7 @@ type Loaded = {
   fixedCosts: MoneyItem[];
   jobs: MoneyItem[];
   commitments: MoneyItem[];
+  bigExpenseThreshold: number;
   goal: GoalInput | null;
 };
 
@@ -54,14 +57,23 @@ export default function SettingsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([getPlan(), getIncomes(), getFixedCosts(), getJobs(), getCommitments(), getGoal()])
-      .then(([plan, incomes, fixedCosts, jobs, commitments, goal]) =>
+    Promise.all([
+      getPlan(),
+      getIncomes(),
+      getFixedCosts(),
+      getJobs(),
+      getCommitments(),
+      getBigExpenseThreshold(),
+      getGoal(),
+    ])
+      .then(([plan, incomes, fixedCosts, jobs, commitments, bigExpenseThreshold, goal]) =>
         setData({
           plan,
           incomes,
           fixedCosts,
           jobs: toJobItems(jobs),
           commitments: toCommitmentItems(commitments),
+          bigExpenseThreshold,
           goal: goal && {
             name: goal.name,
             targetAmount: goal.target_amount,
@@ -109,6 +121,7 @@ export default function SettingsPage() {
             fixedCosts={data.fixedCosts}
             jobs={data.jobs}
             commitments={data.commitments}
+            bigExpenseThreshold={data.bigExpenseThreshold}
             goal={data.goal}
             onSavePlan={async (plan) => {
               await savePlan(plan);
@@ -168,6 +181,9 @@ export default function SettingsPage() {
                 await deleteCommitment(id);
                 await reloadCommitments();
               },
+            }}
+            onSaveBigExpenseThreshold={async (amount) => {
+              await saveBigExpenseThreshold(amount);
             }}
             onSaveGoal={async (goal) => {
               await saveGoal(goal);
