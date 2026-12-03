@@ -5,6 +5,8 @@ type Props = {
   onDateChange: (date: string) => void;
   onStartChange: (time: string) => void;
   onEndChange: (time: string) => void;
+  /** 終了の時刻についての説明（夜をまたぐ予定など）。省略したら「終了の時刻は空でも保存できます」 */
+  endNote?: string;
 };
 
 const inputClass = "rounded-xl border border-zinc-200 px-3 py-2 text-base";
@@ -17,6 +19,7 @@ export default function DateTimeFields({
   onDateChange,
   onStartChange,
   onEndChange,
+  endNote = "終了の時刻は空でも保存できます",
 }: Props) {
   return (
     <section className="space-y-3 rounded-3xl bg-white p-4 shadow-sm">
@@ -49,7 +52,7 @@ export default function DateTimeFields({
           />
         </div>
       </div>
-      <p className="text-xs text-zinc-400">終了の時刻は空でも保存できます</p>
+      <p className="text-xs text-zinc-400">{endNote}</p>
     </section>
   );
 }
