@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import FormMessage, { type Message } from "./FormMessage";
 import MoneyInputs from "./MoneyInputs";
 import MoneyItemRow, { type MoneyItem } from "./MoneyItemRow";
@@ -10,20 +10,32 @@ import { cardClass, primaryButtonClass, subButtonClass } from "./styles";
 type Props = {
   /** 「収入」「固定費」 */
   label: string;
-  /** 毎月の合計の説明（例：「毎月の収入の合計」） */
-  totalLabel: string;
+  /** 合計の説明（例：「毎月の合計」）。省略したら合計を出さない */
+  totalLabel?: string;
+  /** 見出しの下に出す説明 */
+  note?: ReactNode;
   namePlaceholder: string;
+  /** 金額の欄の名前（例：「時給」）。省略したら「金額」 */
+  amountLabel?: string;
+  /** 一覧で金額の前に付ける言葉（例：「時給」） */
+  amountPrefix?: string;
+  /** 金額の下限（円） */
+  amountMin?: number;
   items: MoneyItem[];
   onAdd: (name: string, amount: number) => Promise<void>;
   onUpdate: (id: number, name: string, amount: number) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
 };
 
-// 収入・固定費の一覧と、追加・変更・削除
+// 収入・固定費・こだわり・バイト先の一覧と、追加・変更・削除
 export default function MoneyListCard({
   label,
   totalLabel,
+  note,
   namePlaceholder,
+  amountLabel = "金額",
+  amountPrefix,
+  amountMin = 0,
   items,
   onAdd,
   onUpdate,
@@ -63,7 +75,7 @@ export default function MoneyListCard({
   async function add() {
     const n = parseName(name, `${label}の名前`);
     if (!n.ok) return setMessage({ type: "warning", text: n.warning });
-    const a = parseYen(amount, `${label}の金額`);
+    const a = parseYen(amount, `${label}の${amountLabel}`, amountMin);
     if (!a.ok) return setMessage({ type: "warning", text: a.warning });
     try {
       await run(() => onAdd(n.value, a.value), "保存しました");
@@ -77,10 +89,13 @@ export default function MoneyListCard({
     <section className={cardClass}>
       <div className="flex items-baseline justify-between">
         <h2 className="font-bold">{label}</h2>
-        <p className="text-xs text-zinc-500">
-          {totalLabel} <span className="text-base font-bold text-zinc-900">{yen(total)}円</span>
-        </p>
+        {totalLabel && (
+          <p className="text-xs text-zinc-500">
+            {totalLabel} <span className="text-base font-bold text-zinc-900">{yen(total)}円</span>
+          </p>
+        )}
       </div>
+      {note}
 
       {items.length === 0 ? (
         <p className="text-sm text-zinc-400">まだありません</p>
@@ -92,6 +107,9 @@ export default function MoneyListCard({
               item={item}
               label={label}
               namePlaceholder={namePlaceholder}
+              amountLabel={amountLabel}
+              amountPrefix={amountPrefix}
+              amountMin={amountMin}
               busy={busy}
               onMessage={setMessage}
               onUpdate={(id, n, a) => run(() => onUpdate(id, n, a), "保存しました")}
@@ -105,6 +123,7 @@ export default function MoneyListCard({
         <div className="border-t border-zinc-100 pt-3">
           <MoneyInputs
             label={`追加する${label}`}
+            amountLabel={amountLabel}
             name={name}
             amount={amount}
             namePlaceholder={namePlaceholder}

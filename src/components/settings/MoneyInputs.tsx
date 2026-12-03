@@ -4,6 +4,8 @@ import { inputBaseClass, inputClass } from "./styles";
 type Props = {
   /** 「収入」「固定費」 */
   label: string;
+  /** 金額の欄の名前（例：「時給」）。省略したら「金額」 */
+  amountLabel?: string;
   name: string;
   amount: string;
   namePlaceholder: string;
@@ -17,6 +19,7 @@ type Props = {
 // 1行目は名前を幅いっぱい、2行目は金額とボタン。390px の幅でもカードからはみ出さない
 export default function MoneyInputs({
   label,
+  amountLabel = "金額",
   name,
   amount,
   namePlaceholder,
@@ -42,8 +45,8 @@ export default function MoneyInputs({
           value={amount}
           maxLength={9}
           onChange={(e) => onAmountChange(e.target.value)}
-          placeholder="金額（円）"
-          aria-label={`${label}の金額（円）`}
+          placeholder={`${amountLabel}（円）`}
+          aria-label={`${label}の${amountLabel}（円）`}
           className={`${inputBaseClass} flex-1 text-right`}
         />
         {children}

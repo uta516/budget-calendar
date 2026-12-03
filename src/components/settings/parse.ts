@@ -34,21 +34,6 @@ export function parseMonths(text: string): Parsed<number> {
   return { ok: true, value };
 }
 
-/** 深夜の割増の倍率（1以上の数。小数あり） */
-export function parseRate(text: string): Parsed<number> {
-  const t = normalize(text);
-  if (t === "") return { ok: false, warning: "深夜の割増を入れてください" };
-  if (t.startsWith("-")) return { ok: false, warning: "深夜の割増はマイナスにできません" };
-  if (!/^\d+(\.\d+)?$/.test(t)) {
-    return { ok: false, warning: "深夜の割増は数字で入れてください（例：1.25）" };
-  }
-  const value = Number(t);
-  if (value < 1 || value > 3) {
-    return { ok: false, warning: "深夜の割増は1〜3の倍率で入れてください（例：1.25）" };
-  }
-  return { ok: true, value };
-}
-
 /** 名前（空はだめ） */
 export function parseName(text: string, label: string): Parsed<string> {
   const t = text.trim();
