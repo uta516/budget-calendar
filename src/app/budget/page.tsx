@@ -1,15 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ensureDefaultCategories } from "@/lib/supabase";
+import { ensureDefaultCategories, getIncomes, type Income } from "@/lib/supabase";
 import { getBudgetSummary, type BudgetSummary } from "@/lib/summary";
 import GoalCard from "@/components/budget/GoalCard";
 import MonthStats from "@/components/budget/MonthStats";
 import CategoryList from "@/components/budget/CategoryList";
+import IncomeBreakdown from "@/components/budget/IncomeBreakdown";
 
 export default function BudgetPage() {
   const [summary, setSummary] = useState<BudgetSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 「今月の収入」の内訳を開いているか */
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
+  /** 内訳に出す手入力の収入の一覧（まとめには合計しか入っていないので、別に読む） */
+  const [incomes, setIncomes] = useState<Income[] | null>(null);
+  const [incomesError, setIncomesError] = useState<string | null>(null);
 
   useEffect(() => {
     // getBudgetSummary はカテゴリを作らないので、0件の人には先に初期のカテゴリを作る
@@ -17,6 +23,12 @@ export default function BudgetPage() {
       .then(() => getBudgetSummary())
       .then(setSummary)
       .catch((e: Error) => setError(e.message));
+    getIncomes()
+      .then((list) => {
+        setIncomes(list);
+        setIncomesError(null);
+      })
+      .catch((e: Error) => setIncomesError(e.message));
   }, []);
 
   const monthNumber = summary ? Number(summary.month.slice(5)) : null;
@@ -39,7 +51,21 @@ export default function BudgetPage() {
         {summary && (
           <>
             <GoalCard goal={summary.goal} />
-            <MonthStats incomeTotal={summary.incomeTotal} monthLeft={summary.monthLeft} />
+            <MonthStats
+              incomeTotal={summary.incomeTotal}
+              monthLeft={summary.monthLeft}
+              breakdownOpen={breakdownOpen}
+              onToggleBreakdown={() => setBreakdownOpen((open) => !open)}
+            />
+            {breakdownOpen && (
+              <IncomeBreakdown
+                incomes={incomes}
+                incomesError={incomesError}
+                manualIncomeTotal={summary.manualIncomeTotal}
+                shiftIncome={summary.shiftIncome}
+                incomeTotal={summary.incomeTotal}
+              />
+            )}
             <CategoryList summary={summary} />
           </>
         )}
