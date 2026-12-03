@@ -24,7 +24,26 @@ type Props = {
   onMonthChange: (month: string) => void;
 };
 
-// 月表示のカレンダー。予定は種類ごとの色の点で出す
+/** 選んでいる日のマスの色 */
+const SELECTED_DAY_BACKGROUND = "#ccfbf1"; // teal-100
+const SELECTED_DAY_BORDER = "#0f766e"; // teal-700
+
+/**
+ * 選んでいる日のマスに色を付ける CSS。
+ * FullCalendar v7 の日付のマスは、渡すものが変わらないと描き直されないので、dayCellClass では色が移らない。
+ * マスに付いている data-date（"2026-11-28"）を CSS で選べば、描き直しに関係なく、選んだ日が変わるとすぐ移る。
+ * 色もここに書く（globals.css の変数にすると、CSS が読み直されていないときに色が空になって、何も付かなかったため）
+ */
+function selectedDayCss(date: string): string {
+  // 日付の形のときだけ CSS に入れる（それ以外の文字を CSS に入れないため）
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  return `.budget-calendar [role="cell"][data-date="${date}"] {
+  background-color: ${SELECTED_DAY_BACKGROUND};
+  box-shadow: inset 0 0 0 2px ${SELECTED_DAY_BORDER};
+}`;
+}
+
+// 月表示のカレンダー。予定は種類ごとの色の点で出す。選んでいる日のマスに色を付ける
 export default function MonthCalendar({
   events,
   selectedDate,
@@ -46,12 +65,11 @@ export default function MonthCalendar({
       allDay: true,
       color: kindStyle(e.kind).color,
     })),
-    // 選んでいる日に色を付ける
-    { start: selectedDate, allDay: true, display: "background", color: "#ccfbf1" },
   ];
 
   return (
     <div className="budget-calendar rounded-3xl bg-white p-3 text-sm shadow-sm">
+      <style>{selectedDayCss(selectedDate)}</style>
       <FullCalendar
         plugins={[dayGridPlugin, interactionPlugin, classicThemePlugin]}
         locale={jaLocale}
