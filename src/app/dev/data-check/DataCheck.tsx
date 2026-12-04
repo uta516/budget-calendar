@@ -70,6 +70,9 @@ import {
   type Plan,
 } from "@/lib/supabase";
 import { getShiftIncome, type ShiftIncomeSummary } from "@/lib/supabase";
+import { createClient } from "@/lib/supabase/client";
+import { toJstDate } from "@/lib/supabase/month";
+import { estimateEventWithAi, type EventEstimateResult } from "@/lib/ai/estimate";
 
 const ADVICE_REASON: Record<string, string> = {
   "free-plan": "無料版なので AI を呼ばない",
@@ -123,6 +126,86 @@ function thisDay(): string {
 function monthAfter(month: string): string {
   const [y, m] = month.split("-").map(Number);
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+/** 今日（日本時間）の AI の予想の回数（ai_usage の kind = "estimate"）。無ければ 0 */
+async function readEstimateUsage(): Promise<number> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("ai_usage")
+    .select("count")
+    .eq("usage_date", toJstDate(new Date()))
+    .eq("kind", "estimate")
+    .maybeSingle();
+  if (error) throw new Error(`AI の回数を読めませんでした：${error.message}`);
+  return data?.count ?? 0;
+}
+
+/**
+ * AI の金額の予想（#57。estimateEventWithAi ＝ /api/ai/estimate）。
+ * 予定は保存しない。1回押すと、有料版・お試しの人は今日の回数が1つ増える（無料版は増えない）
+ */
+function AiEstimatePanel() {
+  const [title, setTitle] = useState("ゼミの打ち上げ");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<EventEstimateResult | null>(null);
+  const [usage, setUsage] = useState<number | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function run(estimate: boolean) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (estimate) setResult(await estimateEventWithAi(title.trim())); // Error は投げない
+      setUsage(await readEstimateUsage());
+    } catch (e) {
+      setMessage(`❌ ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2 text-sm">
+      <h2 className="text-lg font-semibold">AI の金額の予想（#57。estimateEventWithAi）</h2>
+      <p className="text-zinc-600 dark:text-zinc-400">
+        予定のタイトルから、種類と予想金額を出します（予定は保存しません）。AI を使うのは有料版とお試しの人だけで、1日に有料版20回・お試し5回までです。
+        無料版・回数の上限・AI の失敗のときは、タイトルの言葉の予想（source: keyword）になります。下の「プラン（無料版・有料版）」で切りかえて試せます。
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="予定のタイトル"
+          className="rounded border border-zinc-300 px-2 py-1 dark:border-zinc-700"
+        />
+        <button
+          type="button"
+          disabled={busy || title.trim() === ""}
+          onClick={() => run(true)}
+          className="rounded-full bg-foreground px-4 py-1 text-background disabled:opacity-50"
+        >
+          {busy ? "予想中…" : "AIで予想"}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(false)}
+          className="rounded-full border border-zinc-300 px-4 py-1 disabled:opacity-50 dark:border-zinc-700"
+        >
+          今日の回数を読む
+        </button>
+      </div>
+      {message && <p>{message}</p>}
+      {result && (
+        <p>
+          {result.source === "ai" ? "✅ AI の予想" : "ℹ️ キーワードの予想"}：{result.kind}・{yen(result.estimatedAmount)}
+          （source: {result.source}）
+        </p>
+      )}
+      {usage !== null && <p>今日の AI の予想の回数（ai_usage）：{usage}回</p>}
+    </section>
+  );
 }
 
 /**
@@ -1277,6 +1360,10 @@ export default function DataCheck() {
       <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
 
       <JobsPanel />
+
+      <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
+
+      <AiEstimatePanel />
 
       <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
 

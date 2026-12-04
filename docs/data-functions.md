@@ -597,6 +597,63 @@ useEffect(() => {
   - 自分の行は `user_id` で見分ける（Authentication の Users で自分の User UID を確かめる）
 - 切りかえたら、ホームを開き直すとアドバイスが変わる
 
+## AI の金額の予想（#57。src/lib/ai/estimate.ts・estimateEvents.ts）
+
+予定のタイトルから、AI（Gemini）が種類と予想金額を予想します。使うところは2つです。
+
+1. **予定の追加画面の「AIで種類と金額を予想」ボタン**（`src/components/event/AiEstimateButton.tsx`）：押したときだけ AI を呼ぶ
+2. **Google 同期で新しく入る予定**：1回の同期で、新しい予定のタイトルをまとめて AI に聞く（すでにある予定の種類・金額は変えない）
+
+```ts
+import { estimateEventWithAi } from "@/lib/ai/estimate";
+
+const r = await estimateEventWithAi("ゼミの打ち上げ"); // Error は投げない
+// r = { kind: "drink", estimatedAmount: 4000, source: "ai" }
+setKind(r.kind);
+setAmountText(String(r.estimatedAmount));
+```
+
+- `"use client"` のコンポーネントから呼ぶ（中で `/api/ai/estimate` を呼ぶ。AI の鍵はサーバー側だけで使う）
+- **Error は投げない**。AI が使えないときは、タイトルの言葉（`estimateEvent`）の予想を返す（`source: "keyword"`）
+- **AI を使うのは有料版（plan が `"paid"`）とお試しの人だけ**。無料版は AI を呼ばずにキーワードの予想（回数も数えない）
+- **回数**：1人1日、有料版は20回・お試しの人は5回まで（日本時間の日付で数える。失敗した回も数える。アドバイスの回数とは別）。使い切ったらキーワードの予想
+  - 数えるのは `ai_usage` テーブル（`supabase/migrations/0012_ai_usage.sql`）。`kind` が `"estimate"` の行
+  - Google 同期の1回（最大20件をまとめて聞く）も1回と数える
+- **8秒**で答えなければ打ち切って、キーワードの予想
+- **AI の答えを使わないとき**（キーワードの予想に戻す）：種類が決まった7つ（drink / meal / fun / trip / shop / work / other）以外、金額が0円未満・100,000円より大きい・整数でない、番号（index）が無い・重なる、答えが抜けている（その1件だけキーワードの予想に戻す）。バイト（work）の金額は0円にそろえる。中身は `src/lib/ai/estimateResult.ts`（テスト付き）
+- **Google 同期では**
+  - 同じタイトルは1回だけ聞く。1回の同期で聞くのは最大20件（今月と来月を合わせて）。それより多い分はキーワードの予想
+  - タイトルに登録したバイト先の名前がある予定（#58。「カフェ」など）は、AI に聞かずにバイト（work・0円）にして、そのバイト先を付ける
+  - AI がバイト（work）と予想した予定には、バイト先を付ける（タイトルに名前があればそれ、無ければ最初に登録したバイト先）
+- AI に何を聞くか（プロンプト）は、今は仮の指示（`src/lib/ai/estimatePrompt.ts`）。計算担当が `src/lib/ai/prompts.ts` に移して直す（#57 のコメント）
+
+戻り値 `EventEstimateResult`：
+
+| 項目 | 意味 |
+|---|---|
+| `kind` | 予定の種類（drink / meal / fun / trip / shop / work / other） |
+| `estimatedAmount` | 予想金額（円の整数） |
+| `source` | `"ai"`＝AI で予想した、`"keyword"`＝タイトルの言葉で決めた（無料版・鍵が無い・失敗・時間切れ・回数の上限・答えがおかしい） |
+
+### 確かめ方
+- http://localhost:3000/dev/data-check の「AI の金額の予想」にタイトルを入れて「AIで予想」を押す。「今日の回数を読む」で `ai_usage` の今日の回数が分かる
+- 有料版で試すときは、同じページの「プラン（無料版・有料版）」で「有料版にする」を押す
+- 失敗の理由はターミナルの `[ai-estimate]` のログに出る
+
+### 0012（ai_usage）の記録の合わせ方（あとでやること）
+0012 は、データベースの入口（プーラー）につながらなかったので、**Supabase のダッシュボードの SQL Editor で直接動かして入れました**（テーブルと RLS はできている）。
+そのため、Supabase の「入れた migration の記録」には 0012 がまだ載っていません。入口につながるようになったら、次の手順で「入れ済み」として記録します。
+
+```
+npx supabase migration list --remote                          # 0012 が Local にだけあり、Remote が空なのを確かめる
+npx supabase migration repair 0012 --status applied --remote  # 「入れ済み」として記録する（SQL は動かさない。テーブルは作り直さない）
+npx supabase migration list --remote                          # 0012 が Local・Remote の両方に並んだのを確かめる
+```
+
+- **記録する前に `db push` をしない**：0012 をもう一度動かそうとして「relation "ai_usage" already exists」で止まる（0013 以降も入らない）
+- 次に migration を足す人は、先にこの記録をしてから `db push` する
+- 型ファイル（`src/types/database.ts`）は、入口を通らない管理用の API（`npx supabase gen types typescript --remote`）で作り直し済み
+
 ## お試しモード（#60。src/lib/supabase/trial.ts）
 
 ログインせずに、見本データでアプリを使ってみるためのモードです（Supabase の匿名ログイン）。
