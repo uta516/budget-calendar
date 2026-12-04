@@ -1,12 +1,13 @@
 import { EVENT_KINDS, type EventKind } from "@/lib/supabase";
 import { KIND_STYLES } from "@/components/calendar/eventKinds";
+import KindIcon from "./KindIcon";
 
 type Props = {
   selected: EventKind;
   onSelect: (kind: EventKind) => void;
 };
 
-// 予定の種類を選ぶボタン（色と名前はカレンダーと同じ）
+// 予定の種類を選ぶボタン（アイコンの色と名前はカレンダーと同じ）
 export default function KindPicker({ selected, onSelect }: Props) {
   return (
     <section className="rounded-3xl bg-white p-4 shadow-sm">
@@ -27,7 +28,7 @@ export default function KindPicker({ selected, onSelect }: Props) {
                   : "border-zinc-200 text-zinc-700"
               }`}
             >
-              <span className={`h-3 w-3 rounded-full ${style.dotClass}`} aria-hidden />
+              <KindIcon kind={kind} color={style.color} />
               {style.label}
             </button>
           );
