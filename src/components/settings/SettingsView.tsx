@@ -58,6 +58,7 @@ export default function SettingsView({
       <PlanCard initial={plan} onSave={onSavePlan} />
       <MoneyListCard
         label="収入"
+        icon="income"
         totalLabel="毎月の合計"
         note={
           jobs.length > 0 && (
@@ -74,6 +75,7 @@ export default function SettingsView({
       />
       <MoneyListCard
         label="バイト先"
+        icon="job"
         note={<p className={noteClass}>バイトの予定（シフト）の時間 × 時給で、今月のバイト代を計算します（22時〜5時は1.25倍）</p>}
         namePlaceholder="例：カフェ"
         amountLabel="時給"
@@ -86,6 +88,7 @@ export default function SettingsView({
       />
       <MoneyListCard
         label="固定費"
+        icon="fixedCost"
         totalLabel="毎月の合計"
         namePlaceholder="例：スマホ代"
         items={fixedCosts}
@@ -95,6 +98,7 @@ export default function SettingsView({
       />
       <MoneyListCard
         label="こだわり"
+        icon="commitment"
         note={
           <p className={noteClass}>
             これだけは削りたくない出費です。予算からは引かず、AI のアドバイスで「減らしましょう」と言わないようにします

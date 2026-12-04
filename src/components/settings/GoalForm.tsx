@@ -5,6 +5,7 @@ import type { GoalInput } from "@/lib/supabase";
 import FormMessage, { type Message } from "./FormMessage";
 import { parseMonths, parseName, parseYen } from "./parse";
 import { cardClass, inputClass, primaryButtonClass } from "./styles";
+import { CardTitle } from "./SettingsIcons";
 
 type Props = {
   /** 保存してある目標。まだ無ければ null */
@@ -47,7 +48,7 @@ export default function GoalForm({ initial, onSave }: Props) {
 
   return (
     <section className={cardClass}>
-      <h2 className="font-bold">目標</h2>
+      <CardTitle icon="goal">目標</CardTitle>
       <Field label="名前">
         <input
           type="text"

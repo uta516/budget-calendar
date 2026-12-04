@@ -5,6 +5,7 @@ import FormMessage, { type Message } from "./FormMessage";
 import { Field } from "./GoalForm";
 import { parseYen } from "./parse";
 import { cardClass, inputClass, primaryButtonClass } from "./styles";
+import { CardTitle } from "./SettingsIcons";
 
 type Props = {
   /** 今の大きな出費の金額（円） */
@@ -36,7 +37,7 @@ export default function BigExpenseCard({ initial, onSave }: Props) {
 
   return (
     <section className={cardClass}>
-      <h2 className="font-bold">大きな出費の金額</h2>
+      <CardTitle icon="bigExpense">大きな出費の金額</CardTitle>
       <p className="text-xs text-zinc-500">
         この金額以上の予定（今日から2週間）や支出（今月）が入ると、AI のアドバイスを作り直します（有料版）
       </p>

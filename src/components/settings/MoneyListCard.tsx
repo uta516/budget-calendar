@@ -6,10 +6,13 @@ import MoneyInputs from "./MoneyInputs";
 import MoneyItemRow, { type MoneyItem } from "./MoneyItemRow";
 import { parseName, parseYen, yen } from "./parse";
 import { cardClass, primaryButtonClass, subButtonClass } from "./styles";
+import { CardTitle, type SettingsIconName } from "./SettingsIcons";
 
 type Props = {
   /** 「収入」「固定費」 */
   label: string;
+  /** 見出しの左に出すアイコン */
+  icon: SettingsIconName;
   /** 合計の説明（例：「毎月の合計」）。省略したら合計を出さない */
   totalLabel?: string;
   /** 見出しの下に出す説明 */
@@ -30,6 +33,7 @@ type Props = {
 // 収入・固定費・こだわり・バイト先の一覧と、追加・変更・削除
 export default function MoneyListCard({
   label,
+  icon,
   totalLabel,
   note,
   namePlaceholder,
@@ -87,8 +91,8 @@ export default function MoneyListCard({
 
   return (
     <section className={cardClass}>
-      <div className="flex items-baseline justify-between">
-        <h2 className="font-bold">{label}</h2>
+      <div className="flex items-center justify-between gap-2">
+        <CardTitle icon={icon}>{label}</CardTitle>
         {totalLabel && (
           <p className="text-xs text-zinc-500">
             {totalLabel} <span className="text-base font-bold text-zinc-900">{yen(total)}円</span>
