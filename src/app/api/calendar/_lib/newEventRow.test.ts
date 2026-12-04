@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newGoogleEventRow } from "./newEventRow";
+import { jobFromTitle, newGoogleEventRow } from "./newEventRow";
 
 const times = (title: string) => ({
   title,
@@ -93,5 +93,53 @@ describe("newGoogleEventRow：タイトルに登録したバイト先の名前�
 
   it("バイト先が0件なら、今までどおり", () => {
     expect(newGoogleEventRow("g", times("カフェ"), "u1", [])).toMatchObject({ kind: "other", job_id: null });
+  });
+});
+
+describe("newGoogleEventRow：AI の予想（#57）とバイト先（#58）の組み合わせ", () => {
+  const ai = (kind: "meal" | "work" | "fun", estimatedAmount: number) => ({ kind, estimatedAmount });
+
+  it("AI の予想を渡したら、それを使う", () => {
+    expect(newGoogleEventRow("g", times("ゼミの打ち合わせ"), "u1", jobs, ai("meal", 1200))).toMatchObject({
+      kind: "meal",
+      estimated_amount: 1200,
+      job_id: null,
+    });
+  });
+
+  it("タイトルに登録したバイト先の名前があれば、AI の予想よりバイトを優先する", () => {
+    expect(newGoogleEventRow("g", times("カフェ"), "u1", jobs, ai("meal", 800))).toMatchObject({
+      kind: "work",
+      estimated_amount: 0,
+      job_id: 1,
+    });
+  });
+
+  it("言葉で種類が決まる予定は、AI の予想を使う（バイトにしない）", () => {
+    expect(newGoogleEventRow("g", times("カフェでランチ"), "u1", jobs, ai("meal", 1300))).toMatchObject({
+      kind: "meal",
+      estimated_amount: 1300,
+      job_id: null,
+    });
+  });
+
+  it("AI がバイトと予想したら、バイト先を付ける（名前が無ければ最初のバイト先）", () => {
+    expect(newGoogleEventRow("g", times("早番"), "u1", jobs, ai("work", 0))).toMatchObject({
+      kind: "work",
+      job_id: 1,
+    });
+  });
+});
+
+describe("jobFromTitle（AI に聞く前に、バイトに決まる予定か）", () => {
+  it("名前があり、言葉の種類が other か work ならバイト先の id", () => {
+    expect(jobFromTitle("カフェ", jobs)).toBe(1);
+    expect(jobFromTitle("塾", jobs)).toBe(2);
+  });
+
+  it("言葉で種類が決まる・1文字の名前がまぎれる・名前が無いときは null", () => {
+    expect(jobFromTitle("カフェでランチ", jobs)).toBeNull();
+    expect(jobFromTitle("塾長と面談", jobs)).toBeNull();
+    expect(jobFromTitle("授業", jobs)).toBeNull();
   });
 });

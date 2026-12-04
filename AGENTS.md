@@ -76,6 +76,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 予想と実際：getMissedEvents(month?)（記録し忘れた予定。終わっていて結びついた支出が無いもの。work と予想0円は外す）、getEventActuals(month?)（予定ごとの予想・実際・差とまとめ）、getKindAverages()（種類ごとの実際の平均）、linkExpenseToEvent(expenseId, eventId | null)（記録済みの支出を予定に結びつける・外す）。「実際」は expenses.event_id で結びついた支出の合計なので、支出を記録するときは addExpense に eventId を渡す
 - まとめ（src/lib/summary.ts）：getHomeSummary(today?)（ホーム画面の数字。予定分込みの日ごとの目安と plannedTotal・normalLeft・shortage、収入の incomeTotal・manualIncomeTotal・shiftIncome も返す）、getBudgetSummary(month?)（予算画面の数字）。`import { ... } from "@/lib/summary"`
 - AI（src/lib/ai/advice.ts）：getAdvice()（先読みアドバイス1〜2文。Error は投げず、AIで作ったか決まった文かも返す）。AI を使うのは有料版（plan が "paid"）だけで、無料版は AI を呼ばずに決まった応援の言葉を返す（source が "cheer"、plan が "free"。言葉は src/lib/ai/cheer.ts で、画面担当が直してよい）。有料版で作り直すのは、その日のアドバイスがまだ無いときと、大きな出費（予定は今日〜2週間、支出は今月で、大きな出費の金額以上）・こだわり・AI への指示の版（prompts.ts の PROMPT_VERSION）のどれかが変わったときだけ（指紋は src/lib/ai/adviceKey.ts）。AI には toAdviceInput(ホームのまとめ, { bigExpenses, commitments }) を渡す。`import { getAdvice } from "@/lib/ai/advice"`。src/lib/ai/gemini.ts はサーバー専用なので画面から import しない
+- AI の金額の予想（#57。src/lib/ai/estimate.ts）：estimateEventWithAi(title)（予定のタイトルから { kind, estimatedAmount, source }。Error は投げず、AI が使えなければタイトルの言葉の予想で source が "keyword"）。AI を使うのは有料版とお試しの人だけで、1日に有料版20回・お試し5回（ai_usage テーブルで数える）。Google 同期の新しい予定もまとめて AI で予想する（タイトルにバイト先の名前がある予定は AI に聞かずにバイト）。AI への指示は仮で src/lib/ai/estimatePrompt.ts（計算担当が prompts.ts に移す）
+  - 0012_ai_usage.sql は SQL Editor で直接入れたので、入口につながったら `migration repair 0012 --status applied --remote` で記録してから db push する（docs/data-functions.md の「0012（ai_usage）の記録の合わせ方」）
 - 失敗したときは日本語のメッセージの Error を投げる
 - これらができるまで、画面は src/lib/dummy.ts の仮データを使う
 

@@ -15,7 +15,9 @@ import {
   type EventTimes,
 } from "./google";
 import { pickJobForTitle, type JobCandidate } from "./jobAssign";
-import { newGoogleEventRow } from "./newEventRow";
+import { jobFromTitle, newGoogleEventRow } from "./newEventRow";
+import { estimateEventsWithAi } from "@/lib/ai/estimateEvents";
+import type { EventEstimate } from "@/lib/ai/estimateResult";
 
 type Supabase = SupabaseClient<Database>;
 
@@ -110,15 +112,22 @@ export async function getAccessToken(
   return refreshed.accessToken;
 }
 
-/** 1か月分を同期する（中身はこれまでの /api/calendar/sync と同じ） */
-async function syncMonth(
+/** 1か月分の、追加・更新・削除の予定（Google への問い合わせは済ませてあり、DB はまだ書きかえていない） */
+type MonthPlan = {
+  /** "2026-12" */
+  month: string;
+  toInsert: (EventTimes & { google_event_id: string })[];
+  toUpdate: { id: number; times: EventTimes }[];
+  toDelete: number[];
+};
+
+/** 1か月分の、追加・更新・削除を決める（DB は書きかえない。中身はこれまでの /api/calendar/sync の前半と同じ） */
+async function planMonth(
   supabase: Supabase,
-  userId: string,
   accessToken: string,
   month: string,
-  jobs: readonly JobCandidate[],
   signal: AbortSignal,
-): Promise<SyncCounts> {
+): Promise<MonthPlan> {
   const { from, to } = monthTimeRange(month);
 
   // 1. Google のその月の予定
@@ -185,17 +194,32 @@ async function syncMonth(
     }
   }
 
-  // 4. DB に書く
+  return { month, toInsert, toUpdate, toDelete };
+}
+
+/**
+ * 1か月分を DB に書く。新しく入れる予定の種類と予想金額は、newGoogleEventRow で決める
+ * （タイトルにバイト先の名前があればバイト。そうでなければ estimates（google_event_id → AI の予想）、無ければ estimateEvent）
+ */
+async function writeMonth(
+  supabase: Supabase,
+  userId: string,
+  { month, toInsert, toUpdate, toDelete }: MonthPlan,
+  estimates: Map<string, EventEstimate>,
+  jobs: readonly JobCandidate[],
+  signal: AbortSignal,
+): Promise<SyncCounts> {
+  const { from, to } = monthTimeRange(month);
   let added = 0;
   if (toInsert.length > 0) {
     const { data, error } = await supabase
       .from("events")
-      // 新しい予定だけ、タイトルから種類と予想金額を入れる。
+      // 新しい予定だけ、種類と予想金額を入れる（有料版は AI、無料版はタイトルの言葉で）。
       // ignoreDuplicates（ぶつかったら何もしない）なので、すでにある予定の種類・金額は変わらない
       // タイトルに登録したバイト先の名前があればバイトにし、バイトの予定にはバイト先も自動で付ける（#58）
       .upsert(
         toInsert.map(({ google_event_id, ...times }) =>
-          newGoogleEventRow(google_event_id, times, userId, jobs),
+          newGoogleEventRow(google_event_id, times, userId, jobs, estimates.get(google_event_id)),
         ),
         { onConflict: "user_id,google_event_id", ignoreDuplicates: true },
       )
@@ -307,9 +331,41 @@ export async function syncCalendarMonths(
   try {
     const accessToken = await getAccessToken(supabase, userId, signal);
     const jobs = await loadJobCandidates(supabase, signal);
+
+    // 1. すべての月の追加・更新・削除を先に決める
+    const plans: MonthPlan[] = [];
     for (const month of months) {
       signal.throwIfAborted();
-      const counts = await syncMonth(supabase, userId, accessToken, month, jobs, signal);
+      plans.push(await planMonth(supabase, accessToken, month, signal));
+    }
+
+    // 月をまたぐ予定が2つの月の一覧に出ても、新しく入れるのは1回だけにする
+    const seen = new Set<string>();
+    for (const plan of plans) {
+      plan.toInsert = plan.toInsert.filter((row) => {
+        if (seen.has(row.google_event_id)) return false;
+        seen.add(row.google_event_id);
+        return true;
+      });
+    }
+
+    // 2. 新しく入れる予定の種類と予想金額を、すべての月の分まとめて1回で予想する（#57。有料版だけ AI、ほかはキーワード）。
+    //    タイトルに登録したバイト先の名前がある予定はバイトに決まるので（#58）、AI には聞かない
+    const inserts = plans
+      .flatMap((plan) => plan.toInsert)
+      .filter((row) => jobFromTitle(row.title, jobs) === null);
+    const estimated = await estimateEventsWithAi(
+      supabase,
+      userId,
+      inserts.map((row) => row.title),
+      { signal },
+    );
+    const estimates = new Map(inserts.map((row, i) => [row.google_event_id, estimated[i]]));
+
+    // 3. DB に書く
+    for (const plan of plans) {
+      signal.throwIfAborted();
+      const counts = await writeMonth(supabase, userId, plan, estimates, jobs, signal);
       total.added += counts.added;
       total.updated += counts.updated;
       total.deleted += counts.deleted;

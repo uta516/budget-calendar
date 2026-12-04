@@ -11,6 +11,7 @@ import DateTimeFields from "@/components/event/DateTimeFields";
 import AmountField from "@/components/event/AmountField";
 import JobPicker from "@/components/event/JobPicker";
 import { useJobs } from "@/components/event/useJobs";
+import AiEstimateButton from "@/components/event/AiEstimateButton";
 import { estimateEventAmount } from "@/lib/budget";
 import GoogleAddNotice, { type SavedNotice } from "@/components/event/GoogleAddNotice";
 import { checkEventForm, toJstIso } from "@/components/event/validateEvent";
@@ -165,6 +166,19 @@ export default function NewEventPage() {
             setAmountText(text);
             setAutoKind(null);
             setWarning(null);
+          }}
+        />
+
+        {/* 有料版（お試しの人も）だけに出る。押したときだけ AI で種類と金額を予想する（#57） */}
+        <AiEstimateButton
+          title={title}
+          onResult={(r) => {
+            setKind(r.kind);
+            setAmountText(String(r.estimatedAmount));
+            setAutoKind(null);
+            setWarning(null);
+            // AI がバイトと予想したときも、種類のボタンと同じく、バイト先が空なら最初に登録したバイト先を入れる
+            if (r.kind === "work" && jobId === null && jobs && jobs.length > 0) setJobId(jobs[0].id);
           }}
         />
 

@@ -35,6 +35,10 @@ export type GeminiOptions = {
   temperature?: number;
   /** 答えの長さの上限（トークン） */
   maxOutputTokens?: number;
+  /** 制限時間（ミリ秒）。省略したら10秒 */
+  timeoutMs?: number;
+  /** 外から打ち切るための signal（ログイン直後の同期の8秒など）。打ち切られたら "timeout" と同じ扱い */
+  signal?: AbortSignal;
 };
 
 /**
@@ -75,18 +79,25 @@ async function callGemini(
     },
   };
 
+  const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
+  const timeout = AbortSignal.timeout(timeoutMs);
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/${encodeURIComponent(geminiModel())}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
       cache: "no-store",
     });
   } catch (e) {
     if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
-      throw new GeminiError("timeout", `Gemini が${TIMEOUT_MS / 1000}秒以内に答えませんでした`);
+      throw new GeminiError(
+        "timeout",
+        options.signal?.aborted
+          ? "Gemini の呼び出しを打ち切りました"
+          : `Gemini が${timeoutMs / 1000}秒以内に答えませんでした`,
+      );
     }
     throw new GeminiError("http", `Gemini に接続できませんでした：${(e as Error).message}`);
   }
