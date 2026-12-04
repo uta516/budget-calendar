@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 type Tab = {
-  href: "/" | "/calendar" | "/budget";
+  href: "/" | "/calendar" | "/budget" | "/settings";
   label: string;
   icon: React.ReactNode;
 };
@@ -51,6 +51,16 @@ const tabs: Tab[] = [
       </svg>
     ),
   },
+  {
+    href: "/settings",
+    label: "設定",
+    icon: (
+      <svg {...iconProps}>
+        <circle cx="12" cy="12" r="3.5" />
+        <path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" />
+      </svg>
+    ),
+  },
 ];
 
 // ログイン画面ではタブバーを出さない
@@ -61,7 +71,7 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-// 画面の下に固定するタブバー（ホーム・カレンダー・予算）
+// 画面の下に固定するタブバー（ホーム・カレンダー・予算・設定）
 export default function TabBar() {
   const pathname = usePathname();
 

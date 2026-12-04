@@ -9,6 +9,8 @@ import TitleField from "@/components/event/TitleField";
 import KindPicker from "@/components/event/KindPicker";
 import DateTimeFields from "@/components/event/DateTimeFields";
 import AmountField from "@/components/event/AmountField";
+import JobPicker from "@/components/event/JobPicker";
+import { useJobs } from "@/components/event/useJobs";
 import AiEstimateButton from "@/components/event/AiEstimateButton";
 import { estimateEventAmount } from "@/lib/budget";
 import GoogleAddNotice, { type SavedNotice } from "@/components/event/GoogleAddNotice";
@@ -36,6 +38,9 @@ export default function NewEventPage() {
   const [amountText, setAmountText] = useState("");
   /** 金額が種類から自動で入ったままなら、その種類 */
   const [autoKind, setAutoKind] = useState<EventKind | null>(null);
+  /** バイト先（種類がバイトのときだけ使う） */
+  const [jobId, setJobId] = useState<number | null>(null);
+  const { jobs, error: jobsError } = useJobs();
 
   const [warning, setWarning] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -61,6 +66,7 @@ export default function NewEventPage() {
     setEndTime(DEFAULT_END);
     setAmountText("");
     setAutoKind(null);
+    setJobId(null);
     setWarning(null);
     setSaving(false);
   }
@@ -71,6 +77,8 @@ export default function NewEventPage() {
     setAmountText(String(estimateEventAmount(next)));
     setAutoKind(next);
     setWarning(null);
+    // バイトにしたときは、バイト先が空なら最初に登録したバイト先を入れておく
+    if (next === "work" && jobId === null && jobs && jobs.length > 0) setJobId(jobs[0].id);
   }
 
   async function save() {
@@ -90,6 +98,8 @@ export default function NewEventPage() {
         startsAt: toJstIso(date, startTime),
         endsAt: endTime ? toJstIso(date, endTime) : null,
         estimatedAmount: Number(amountText.trim()),
+        // バイト先はバイトの予定にだけ付けられる
+        ...(kind === "work" && jobId !== null ? { jobId } : {}),
       });
       resetForm();
       // Googleカレンダーに追加できなかったとき（予定はアプリに保存できている）は、
@@ -127,6 +137,10 @@ export default function NewEventPage() {
 
         <KindPicker selected={kind} onSelect={selectKind} />
 
+        {kind === "work" && (
+          <JobPicker jobs={jobs} loadError={jobsError} selected={jobId} onSelect={setJobId} />
+        )}
+
         <DateTimeFields
           date={date}
           startTime={startTime}
@@ -163,6 +177,8 @@ export default function NewEventPage() {
             setAmountText(String(r.estimatedAmount));
             setAutoKind(null);
             setWarning(null);
+            // AI がバイトと予想したときも、種類のボタンと同じく、バイト先が空なら最初に登録したバイト先を入れる
+            if (r.kind === "work" && jobId === null && jobs && jobs.length > 0) setJobId(jobs[0].id);
           }}
         />
 

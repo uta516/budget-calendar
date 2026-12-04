@@ -24,3 +24,12 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/*
+ * カレンダーで選んでいる日（Issue #38）。
+ * 今日のマスの色（FullCalendar の --fc-classic-today）を消す。
+ * 選んでいる日の色は src/components/calendar/MonthCalendar.tsx が付ける
+ */
+.budget-calendar {
+  --fc-classic-today: transparent;
+}
