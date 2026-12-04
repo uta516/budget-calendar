@@ -6,7 +6,6 @@ import { autoSyncCalendar, getEvents, type Event } from "@/lib/supabase";
 import { jstDate } from "@/components/calendar/dates";
 import { getAdvice, type AdviceResult } from "@/lib/ai/advice";
 import AdviceCard from "@/components/home/AdviceCard";
-import LogoutButton from "@/components/LogoutButton";
 import HomeHeader from "@/components/home/HomeHeader";
 import WeekMoneyCard from "@/components/home/WeekMoneyCard";
 import MonthOutlook from "@/components/home/MonthOutlook";
@@ -114,11 +113,6 @@ export default function Home() {
               dailyMoney={home.dailyMoney}
             />
             <DailyGuideChart days={home.days} events={weekEvents} />
-
-            {/* 設定画面ができるまで、ログアウトはここに置いておく */}
-            <div className="flex justify-center pt-2">
-              <LogoutButton />
-            </div>
           </div>
         )}
       </main>
