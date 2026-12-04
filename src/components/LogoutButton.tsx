@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-// 仮のログアウトボタン
+// ログアウトボタン（設定画面のアカウントの欄で使う）
 export default function LogoutButton() {
   const router = useRouter();
 
