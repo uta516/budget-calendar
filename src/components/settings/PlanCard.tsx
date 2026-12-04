@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Plan } from "@/lib/supabase";
 import FormMessage, { type Message } from "./FormMessage";
 import { cardClass } from "./styles";
+import { CardTitle } from "./SettingsIcons";
 
 type Props = {
   initial: Plan;
@@ -41,7 +42,7 @@ export default function PlanCard({ initial, onSave }: Props) {
 
   return (
     <section className={cardClass}>
-      <h2 className="font-bold">プラン</h2>
+      <CardTitle icon="plan">プラン</CardTitle>
       <div role="radiogroup" aria-label="プラン" className="grid grid-cols-2 gap-1 rounded-2xl bg-zinc-100 p-1">
         {OPTIONS.map((o) => {
           const active = o.plan === plan;
