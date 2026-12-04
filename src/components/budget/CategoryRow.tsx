@@ -1,5 +1,6 @@
 import type { PlannedEvent } from "@/lib/summary";
 import BudgetBar from "./BudgetBar";
+import { CategoryIcon } from "./BudgetIcons";
 import { yen } from "./format";
 
 type Props = {
@@ -13,16 +14,19 @@ type Props = {
   left: number | null;
 };
 
-// カテゴリ1つ分（名前・残り・バー・バーの色ごとの金額）
+// カテゴリ1つ分（アイコン・名前・残り・バー・バーの色ごとの金額）
 export default function CategoryRow({ name, budget, spent, planned, plannedEvents, left }: Props) {
   const over = left !== null && left < 0;
 
   return (
     <li className="py-3 text-zinc-800">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className={`font-bold ${over ? "text-red-600" : ""}`}>{name}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className={`flex min-w-0 items-center gap-2 font-bold ${over ? "text-red-600" : ""}`}>
+          <CategoryIcon name={name} />
+          <span className="truncate">{name}</span>
+        </h3>
         {left !== null && (
-          <p className={`text-sm ${over ? "font-bold text-red-600" : ""}`}>
+          <p className={`shrink-0 text-sm ${over ? "font-bold text-red-600" : ""}`}>
             {over ? (
               <>
                 <span className="font-bold">{yen(-left)}円</span> オーバー

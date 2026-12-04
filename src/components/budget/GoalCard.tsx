@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { GoalSummary } from "@/lib/summary";
+import CharacterIcon from "@/components/home/CharacterIcon";
 import { percent, yen } from "./format";
 
 type Props = {
@@ -20,12 +21,15 @@ function Stat({ label, amount, strong = false }: { label: string; amount: number
 export default function GoalCard({ goal }: Props) {
   if (!goal) {
     return (
-      <section className="rounded-3xl bg-white p-5 shadow-sm">
-        <h2 className="font-bold">貯金</h2>
-        <p className="mt-2 text-sm text-zinc-600">まだ目標がありません。</p>
-        <Link href="/settings" className="mt-2 inline-block text-sm font-bold text-teal-700">
-          目標を決める ›
-        </Link>
+      <section className="flex items-center gap-3 rounded-3xl bg-white p-5 shadow-sm">
+        <CharacterIcon size={44} />
+        <div>
+          <h2 className="font-bold">貯金</h2>
+          <p className="mt-1 text-sm text-zinc-600">まだ目標がありません。</p>
+          <Link href="/settings" className="mt-1 inline-block text-sm font-bold text-teal-700">
+            目標を決める ›
+          </Link>
+        </div>
       </section>
     );
   }
@@ -37,9 +41,12 @@ export default function GoalCard({ goal }: Props) {
   return (
     <section className="rounded-3xl bg-white p-5 shadow-sm">
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="font-bold">貯金</h2>
-          <p className="mt-0.5 truncate text-xs text-zinc-500">目標：{goal.name}</p>
+        <div className="flex min-w-0 items-center gap-3">
+          <CharacterIcon size={44} />
+          <div className="min-w-0">
+            <h2 className="font-bold">貯金</h2>
+            <p className="mt-0.5 truncate text-xs text-zinc-500">目標：{goal.name}</p>
+          </div>
         </div>
         <Link href="/settings" className="shrink-0 text-xs font-bold text-teal-700">
           変更
