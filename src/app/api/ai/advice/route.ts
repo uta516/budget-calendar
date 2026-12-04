@@ -259,6 +259,12 @@ export async function POST() {
     const answer = await generateJson<AdviceResponse>(prompt, ADVICE_SCHEMA, {
       system,
       temperature: 0.4,
+      feature: "advice",
+      usageNote: {
+        upcomingEvents: input.upcomingEvents.length,
+        commitments: input.commitments.length,
+        bigExpenses: input.bigExpenses.length,
+      },
     });
     const advice = typeof answer?.advice === "string" ? answer.advice.trim() : "";
     if (!advice || advice.length > ADVICE_MAX_LENGTH) {

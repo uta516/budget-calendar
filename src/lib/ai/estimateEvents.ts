@@ -94,6 +94,8 @@ export async function estimateEventsWithAi(
         temperature: 0.2,
         timeoutMs: AI_ESTIMATE_TIMEOUT_MS,
         signal: options.signal,
+        feature: "estimate",
+        usageNote: { titles: asked.length },
       });
     } catch (e) {
       const kind = e instanceof GeminiError ? e.kind : "error";
