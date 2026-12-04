@@ -39,7 +39,35 @@ export type GeminiOptions = {
   timeoutMs?: number;
   /** 外から打ち切るための signal（ログイン直後の同期の8秒など）。打ち切られたら "timeout" と同じ扱い */
   signal?: AbortSignal;
+  /** どの機能から呼んだか（トークン数のログ [gemini-usage] に出す。例：advice・estimate） */
+  feature?: string;
+  /** ログに一緒に出す件数など（答えの中身や個人の情報は入れない。例：{ titles: 20 }） */
+  usageNote?: Record<string, number>;
 };
+
+/** Gemini の答えに入っているトークン数（usageMetadata） */
+type GeminiUsage = {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  cachedContentTokenCount?: number;
+  totalTokenCount?: number;
+};
+
+/**
+ * トークン数をサーバーのログに出す（[gemini-usage]）。数だけで、質問・答えの中身や個人の情報は出さない
+ */
+function logUsage(options: GeminiOptions, status: number, usage: GeminiUsage | undefined): void {
+  const note = Object.entries(options.usageNote ?? {})
+    .map(([k, v]) => ` ${k}=${v}`)
+    .join("");
+  console.log(
+    `[gemini-usage] feature=${options.feature ?? "unknown"} model=${geminiModel()} status=${status}${note}` +
+      ` prompt=${usage?.promptTokenCount ?? "-"} output=${usage?.candidatesTokenCount ?? "-"}` +
+      ` thoughts=${usage?.thoughtsTokenCount ?? 0} cached=${usage?.cachedContentTokenCount ?? 0}` +
+      ` total=${usage?.totalTokenCount ?? "-"}`,
+  );
+}
 
 /**
  * JSON で返してほしい形（Gemini の responseSchema。OpenAPI の書き方の一部）
@@ -106,7 +134,10 @@ async function callGemini(
     candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
     promptFeedback?: { blockReason?: string };
     error?: { status?: string; message?: string };
+    usageMetadata?: GeminiUsage;
   } | null;
+
+  logUsage(options, res.status, data?.usageMetadata);
 
   if (!res.ok) {
     // 鍵の値などは含めず、状態だけを返す
