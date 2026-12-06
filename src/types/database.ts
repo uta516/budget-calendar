@@ -111,6 +111,37 @@ export type Database = {
         }
         Relationships: []
       }
+      estimate_memory: {
+        Row: {
+          amount: number
+          kind: string
+          prompt_version: string | null
+          source: string
+          title_key: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          kind: string
+          prompt_version?: string | null
+          source: string
+          title_key: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          kind?: string
+          prompt_version?: string | null
+          source?: string
+          title_key?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       events: {
         Row: {
           ends_at: string | null

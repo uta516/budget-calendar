@@ -7,6 +7,7 @@ import {
   type NewEventInput,
 } from "@/lib/supabase/eventInput";
 import { assertOwnJob } from "@/lib/supabase/helpers";
+import { rememberUserEstimate } from "@/lib/supabase/estimateMemory";
 import { deleteEvent as deleteGoogleEvent, insertEvent } from "../_lib/google";
 import { getAccessToken, RELOGIN_MESSAGE, toCalendarSyncError } from "../_lib/sync";
 import { calendarWriteTimeoutMs, GoogleTimeoutError, withTimeout } from "../_lib/timeout";
@@ -23,6 +24,7 @@ function errorResponse(status: number, message: string) {
  *   （デモ中などに Google との連携が切れていても、予定を入れられるようにするため）
  * - Google の呼び出し（トークンの準備を含む）は8秒で打ち切る（CALENDAR_WRITE_TIMEOUT_MS で変えられる）。
  *   時間切れも「追加できなかった」と同じ扱い（reason: "error"）
+ * - 保存できたら、そのタイトルの種類と金額を覚える（estimate_memory。次の「AIで予想」・同期で使う）
  * 戻り値：{ event, google: { added, reason?, message? } }
  */
 export async function POST(request: NextRequest) {
@@ -118,6 +120,9 @@ export async function POST(request: NextRequest) {
     }
     return errorResponse(500, "予定の保存に失敗しました");
   }
+
+  // 本人が決めた種類と金額を、このタイトルの金額として覚える（次の「AIで予想」・同期で使う。失敗しても止めない）
+  await rememberUserEstimate(supabase, user.id, row);
 
   return NextResponse.json({ event: saved.data, google });
 }

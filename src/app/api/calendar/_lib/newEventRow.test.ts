@@ -123,6 +123,14 @@ describe("newGoogleEventRow：AI の予想（#57）とバイト先（#58）の�
     });
   });
 
+  it("覚えた金額（estimate として渡す）よりも、タイトルのバイト先の名前を優先する", () => {
+    expect(newGoogleEventRow("g", times("カフェ"), "u1", jobs, { kind: "meal", estimatedAmount: 900 })).toMatchObject({
+      kind: "work",
+      estimated_amount: 0,
+      job_id: 1,
+    });
+  });
+
   it("AI がバイトと予想したら、バイト先を付ける（名前が無ければ最初のバイト先）", () => {
     expect(newGoogleEventRow("g", times("早番"), "u1", jobs, ai("work", 0))).toMatchObject({
       kind: "work",
