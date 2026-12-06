@@ -35,7 +35,7 @@ Supabase のデータを読み書きする関数です。中身は `src/lib/supa
 | | `deleteCategory(id)` | なし（そのカテゴリの支出は「カテゴリなし」になる） |
 | | `ensureDefaultCategories()` | カテゴリの配列。0件なら 食費 25000、遊び・飲み会 12000、旅行 12000、交通費 3000、その他 10300 を作ってから返す（ほぼ同時に2回呼んでも2つずつにならない） |
 | 支出 | `getExpenses(month)` | その月の支出の配列（新しい日付順）。`month` は `"2026-11"` の形 |
-| | `addExpense({ amount, categoryId, eventId?, spentOn? })` | 追加した支出。`spentOn`（`"2026-11-14"` の形）を省略したら今日。`eventId` を渡すとその予定と結びつく（予想と実際の「実際」に入る）。先に自分の予定かを確かめ、見つからなければ「結びつける予定が見つかりませんでした」の Error |
+| | `addExpense({ amount, categoryId?, eventId?, spentOn? })` | 追加した支出。`spentOn`（`"2026-11-14"` の形）を省略したら今日。`eventId` を渡すとその予定と結びつく（予想と実際の「実際」に入る）。先に自分の予定かを確かめ、見つからなければ「結びつける予定が見つかりませんでした」の Error。**`eventId` があって `categoryId` を省略・null にすると、予定の種類からカテゴリを決める**（`KIND_TO_CATEGORY`。見つからなければ「その他」、それも無いときと work の予定はカテゴリなし）。`categoryId` を渡せばそちらを使う。予定もカテゴリも無ければ「カテゴリを選んでください」の Error（`CATEGORY_REQUIRED_MESSAGE`） |
 | | `deleteExpense(id)` | なし |
 | 目標 | `getGoal()` | 目標。まだ無ければ `null` |
 | | `saveGoal({ name, targetAmount, months, savedAmount })` | 保存した目標（1人1つ。無ければ作成、あれば更新） |
@@ -185,6 +185,8 @@ const expenses = await getExpenses("2026-11");
 const expense = await addExpense({ amount: 850, categoryId: 1 });
 // 日付と予定を指定する場合
 await addExpense({ amount: 2500, categoryId: 2, eventId: 10, spentOn: "2026-11-10" });
+// 予定を選んでカテゴリを選ばないときは、予定の種類から決まる（飲み会なら「遊び・飲み会」）
+await addExpense({ amount: 3000, eventId: 10 });
 
 await deleteExpense(expense.id);
 ```
@@ -353,7 +355,7 @@ import { getMissedEvents, getEventActuals, getKindAverages, linkExpenseToEvent }
 | `getMissedEvents(month?)` | 記録し忘れた予定の配列 `{ eventId, title, kind, date, startsAt, endsAt, estimated }`（開始日時の早い順）。`month` を省略したら今月 |
 | `getEventActuals(month?)` | `{ month, events, summary }`。`events` は予定ごとの `{ eventId, title, kind, date, startsAt, ended, estimated, actual, diff, expenseCount, recorded }`、`summary` はまとめ |
 | `getKindAverages()` | 種類ごとの `{ kind, average, count, total }`（1回あたりの実際の支出・件数・合計） |
-| `linkExpenseToEvent(expenseId, eventId)` | 記録済みの支出を予定に結びつける。`eventId` を `null` にすると結びつきを外す。戻り値は変更後の支出。`addExpense` と同じく、先に自分の予定かを確かめる |
+| `linkExpenseToEvent(expenseId, eventId)` | 記録済みの支出を予定に結びつける。`eventId` を `null` にすると結びつきを外す。戻り値は変更後の支出。`addExpense` と同じく、先に自分の予定かを確かめる。カテゴリが空の支出を結びつけるときは、予定の種類からカテゴリを入れる（カテゴリが入っている支出と、外すときは変えない） |
 
 ### 記録し忘れた予定（getMissedEvents）
 - その月の予定のうち、**もう終わっていて**（終了日時が今より前。終了日時が無い予定は開始日時で判定）、**結びついた支出が1件も無い**もの
@@ -407,7 +409,8 @@ import { getHomeSummary, getBudgetSummary } from "@/lib/summary";
 - 金額はすべて円の整数。データが0件でもエラーにせず、0円で返す
 - 日付は日本時間、週は月曜はじまり
 - 目標がある場合は、目標の「月にいくら」を貯金として引いてから、自由に使えるお金を計算する
-- 型も import できる：`HomeSummary`、`DayGuide`、`UpcomingEvent`、`BudgetSummary`、`CategorySummary`、`GoalSummary`
+- 型も import できる：`HomeSummary`、`DayGuide`、`UpcomingEvent`、`BudgetSummary`、`CategorySummary`、`GoalSummary`、`EstimatedSpending`、`EstimatedEvent`
+- 記録していない過ぎた予定は、予想金額を「使った分」に数える（#94。下の「記録していない過ぎた予定（#94）」）
 
 ### getHomeSummary(today?) … ホーム画面
 
@@ -420,16 +423,17 @@ import { getHomeSummary, getBudgetSummary } from "@/lib/summary";
 | `manualIncomeTotal` | 手入力の収入の合計 |
 | `shiftIncome` | 今月の給料の見込み（`ShiftIncomeSummary`。上の「給料の見込み（#58）」） |
 | `freeMoney` | 今月自由に使えるお金（収入 − 固定費 − 目標の月の貯金。収入は手入力 ＋ 給料の見込み） |
-| `monthLeft` | 今月あと使えるお金 |
+| `monthLeft` | 今月あと使えるお金（記録していない過ぎた予定の予想金額も引いてある） |
 | `weekBudget` | 今週の予算 |
-| `weekSpent` | 今週使った額（今週のうち、今日と同じ月の日の分だけ） |
+| `weekSpent` | 今週使った額（今週のうち、今日と同じ月の日の分だけ。記録していない過ぎた予定の予想金額も入る） |
 | `weekLeft` | 今週あと使えるお金（予定で使う分も込み） |
 | `todayGuide` | 今日の目安（`days` の今日の `guide` と同じ。今日の予定分も込み）。決め方は下の「日ごとの目安の決め方」 |
 | `plannedTotal` | 今日〜（日曜と月末の早いほう）の予定で取り分けた額の合計 |
 | `normalLeft` | 普段使いに回せる残り（`weekLeft − plannedTotal`。マイナスなら0） |
 | `shortage` | 予定分が今週あとを超えた額（足りない額。超えなければ0）。1円以上なら「予定だけで今週の予算を超えています」などを出す |
-| `plannedUntilMonthEnd` | `{ amount, count }`：今日から月末までの予定の予想金額の合計と件数 |
+| `plannedUntilMonthEnd` | `{ amount, count }`：今日から月末までの予定の予想金額の合計と件数（work・予想0円・記録済みの予定は入れない） |
 | `dailyMoney` | 普段使いに回せるお金（今月あと − 予定で使う見込み。マイナスもそのまま） |
+| `estimatedSpent` | 記録していない過ぎた予定を予想金額で数えている分 `{ amount, count, weekAmount, weekCount, events }`（今月。`weekAmount`・`weekCount` は今週の分）。下の「記録していない過ぎた予定（#94）」 |
 | `days` | 今週（月〜日）の7日分。下の表 |
 | `upcomingEvents` | これからの予定（今日以降、近い順に最大3件）：`{ id, title, kind, startsAt, date, estimatedAmount }` |
 
@@ -443,7 +447,7 @@ import { getHomeSummary, getBudgetSummary } from "@/lib/summary";
 | `guide` | その日の目安（`normal + planned`）。過ぎた日は `null`。**翌月の日は 0**（今日の月の数字だけで計算するため。日付だけ出す） |
 | `normal` | その日の普段使いの目安。過ぎた日と翌月の日は `null` |
 | `planned` | その日に予定分として取り分けた額。過ぎた日と翌月の日は `null`。work・予想0円・記録済みの予定は入らない |
-| `spent` | その日に使った額（今日と同じ月の日だけ。前の月の日は0） |
+| `spent` | その日に使った額（今日と同じ月の日だけ。前の月の日は0）。記録していない過ぎた予定の予想金額も入る（その日の分は `estimatedSpent.events` の `date` で分かる） |
 | `plannedAmount` / `eventCount` | その日の予定の予想金額の合計と件数（work・記録済みの予定も含む。目安の `planned` とは別） |
 
 #### 日ごとの目安の決め方
@@ -486,23 +490,26 @@ useEffect(() => {
 | `incomeTotal` | 収入の合計（手入力の収入 ＋ その月の給料の見込み） |
 | `manualIncomeTotal` | 手入力の収入の合計（収入の内訳に使う） |
 | `shiftIncome` | その月の給料の見込み（`ShiftIncomeSummary`） |
-| `monthLeft` | その月あと使えるお金 |
-| `categories` | カテゴリごとの `{ id, name, budget, spent, planned, plannedEvents, left }`（予算・使った額・予定の額・予定の一覧・残り）。下の表 |
-| `uncategorizedSpent` | カテゴリなし（カテゴリを削除した）の支出の合計 |
+| `monthLeft` | その月あと使えるお金（記録していない過ぎた予定の予想金額も引いてある） |
+| `categories` | カテゴリごとの `{ id, name, budget, spent, estimated, estimatedEvents, planned, plannedEvents, left }`（予算・使った額・そのうち予想の分・その予定・予定の額・予定の一覧・残り）。下の表 |
+| `uncategorizedSpent` | カテゴリなし（カテゴリを削除した）の支出の合計 ＋ 入れるカテゴリが見つからなかった（「その他」も無い）過ぎた予定の予想金額 |
+| `uncategorizedEstimated` / `uncategorizedEstimatedEvents` | `uncategorizedSpent` のうち予想で数えた分と、その予定の一覧 |
 | `uncategorizedPlanned` / `uncategorizedPlannedEvents` | 入れるカテゴリが見つからなかった予定（「その他」も無いとき）の予想金額の合計と、その一覧 |
 | `goal` | `{ name, targetAmount, savedAmount, remaining, perMonth }`（目標額・たまった額・あといくら・月にいくら）。目標が無ければ `null` |
+| `estimatedSpent` | 記録していない過ぎた予定を予想金額で数えている分 `{ amount, count, weekAmount, weekCount, events }`（その月。`weekAmount`・`weekCount` は0） |
 
 `categories` の1件分（`CategorySummary`）：
 
 | 項目 | 意味 |
 |---|---|
 | `budget` | 月の予算 |
-| `spent` | 使った額（モックの緑） |
-| `planned` | 予定で使う額（モックのオレンジ）。今日以降でその月の予定の予想金額を、予定の種類からカテゴリに振り分けた合計 |
-| `plannedEvents` | そのカテゴリに入った予定 `{ id, title, date, amount }` の一覧（日付の早い順）。予想金額が0円の予定は入れない |
+| `spent` | 使った額（モックの緑）。支出 ＋ 記録していない過ぎた予定の予想金額（`estimated`） |
+| `estimated` / `estimatedEvents` | `spent` のうち、記録していない過ぎた予定を予想金額で数えた分と、その予定 `{ id, title, date, amount }` の一覧 |
+| `planned` | 予定で使う額（モックのオレンジ）。今日以降でその月の予定の予想金額を、予定の種類からカテゴリに振り分けた合計。記録済み（支出が結びついている）の予定は入れない |
+| `plannedEvents` | そのカテゴリに入った予定 `{ id, title, date, amount }` の一覧（日付の早い順）。予想金額が0円・記録済みの予定は入れない |
 | `left` | 残り（予算 − 使った額 − 予定の額）。マイナスもそのまま |
 
-予定の種類 → カテゴリ（`KIND_TO_CATEGORY` で import できる）：
+予定の種類 → カテゴリ（`KIND_TO_CATEGORY` で import できる。`@/lib/summary` からも `@/lib/supabase` からも同じもの。決め方は `categoryIdForEvent(kind, categories)`。支出の記録・記録画面でも同じ決まりを使う）：
 
 | 種類 | カテゴリ |
 |---|---|
@@ -513,7 +520,8 @@ useEffect(() => {
 | work（バイト） | 数えない |
 
 - カテゴリは名前で探す。名前を変えたなどで見つからなければ「その他」に入れ、「その他」も無ければ `uncategorizedPlanned` に入る
-- 対象は今日以降の予定だけ。過去の月を指定すると予定の額は0、来月以降を指定するとその月の予定すべて
+- `planned` の対象は今日以降の予定だけ。過去の月を指定すると予定の額は0、来月以降を指定するとその月の予定すべて
+- 昨日までの予定で記録していないものは、同じ対応表で `spent`（`estimated`）に入る。過去の月を指定するとその月の予定すべてが対象、来月以降は0件
 - Googleから新しく同期した予定は、タイトルから種類と予想金額が入る（当てはまらないタイトルは other・0円なので数えない）。この決まりより前に同期した予定は other・0円のまま
 
 `perMonth` は（目標額 − たまった額）÷ 月数を1円単位で切り上げた額です。達成したら0になります。
@@ -534,6 +542,28 @@ if (summary.goal) console.log(`あと${summary.goal.remaining}円、月に${summ
 ```
 
 ※ カテゴリが0件の人には、先に `ensureDefaultCategories()` を呼んでおく（`getBudgetSummary` はカテゴリを作らない）
+
+### 記録していない過ぎた予定（#94）
+
+予定が終わって支出を記録しないと、その予定のお金がどこにも数えられず、残りが多く見えてしまう。そこで、ホーム・予算のまとめでは、**記録していない過ぎた予定の予想金額を「使った分」として数える**。
+
+- 対象：その月の1日〜**昨日**に始まった予定（日本時間の開始日。何日もまたぐ予定は始まる日の分）で、次のどれでもないもの
+  - 種類が `work`
+  - 予想金額が0円
+  - 記録済み（`expenses.event_id` で支出が1件でも結びついている。支出の日付が別の月でも記録済み）
+- 今日の予定は数えない。記録するまでは今日の目安に予定分として取り分けているので、日付が変わってから数える
+- 入るところ：ホームの `monthLeft`・`weekSpent`（→ `weekLeft`・日ごとの目安）・`days[].spent`・`dailyMoney`、予算の `monthLeft`・カテゴリの `spent`（→ `left`）。カテゴリは上の `KIND_TO_CATEGORY` で決める
+- 支出を記録して予定に結びつける（`addExpense` に `eventId` を渡す、または `linkExpenseToEvent`）と、その予定は対象から外れ、**実際の金額だけ**を数える（二重に数えない）
+- 同じ決まりで、記録済みの予定は「予定で使う見込み」（ホームの `plannedUntilMonthEnd`、予算の `planned`）にも入れない（支出はもう使った額に入っているため）
+- 画面に「〇件の予定を予想の金額で数えています」と出すときは、件数・一覧に **`estimatedSpent.events`** を使う（`getMissedEvents` は終わった時刻で判定するので、今日すでに終わった予定も入り、件数が合わないことがある）
+
+```tsx
+const home = await getHomeSummary();
+if (home.estimatedSpent.count > 0) {
+  // 例：記録していない予定 2件・3,000円を、予想の金額で使った分に数えています
+  <p>記録していない予定 {home.estimatedSpent.count}件・{home.estimatedSpent.amount.toLocaleString()}円を、予想の金額で使った分に数えています</p>
+}
+```
 
 ## AI の先読みアドバイス（src/lib/ai/advice.ts）
 

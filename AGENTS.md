@@ -42,7 +42,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 | estimateShiftPay(開始日時, 終了日時, 時給, 深夜倍率?) | 1勤務区間の給料の見込み | 日本時間22:00以上〜翌05:00未満を深夜とし、通常・深夜の勤務分数から計算。倍率の省略時は1.25 |
 | estimateMonthlyShiftIncome(月, 予定, バイト先, 深夜倍率?) | 予定別・バイト先別・月全体の給料の見込み | workの予定とjob_idで対応するバイト先の現在の時給を使い、対象月と重なる時間だけ計上。計算できない予定は加算せずexcludedにIDと理由を返す |
 
-- ホーム（summary.ts）が allocateDailyBudget に渡すもの：対象日は今日〜（日曜と月末の早いほう）。予定は対象日に始まるもののうち、work・予想0円・記録済み（event_id で支出が結びついている）を外したもの。何日もまたぐ予定は始まる日の分。翌月の日の目安は0
+- ホーム（summary.ts）が allocateDailyBudget に渡すもの：対象日は今日〜（日曜と月末の早いほう）。予定は対象日に始まるもののうち、work・予想0円・記録済み（event_id で支出が結びついている）を外したもの。何日もまたぐ予定は始まる日の分。翌月の日の目安は0。渡す今週あと（weekLeft）は、記録していない過ぎた予定の予想金額を今週使った額に入れてから出す（#94）
 - Google 同期は、新しく保存する予定にだけ estimateEvent で種類と予想金額を入れる。すでにある予定の種類・金額は変えない
   - そのとき estimateEvent が other か work で、タイトルに登録したバイト先の名前があれば、work・0円にしてそのバイト先を付ける（1文字の名前はタイトル全体がその名前のときだけ。言葉で決まった種類は変えない。src/app/api/calendar/_lib/newEventRow.ts）
 
@@ -63,7 +63,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 収入：getIncomes、addIncome(name, amount)、updateIncome(id, name, amount)、deleteIncome(id)
 - 固定費：getFixedCosts、addFixedCost(name, amount)、updateFixedCost(id, name, amount)、deleteFixedCost(id)
 - カテゴリ：getCategories、addCategory(name, monthlyBudget)、updateCategory(id, name, monthlyBudget)、deleteCategory(id)、ensureDefaultCategories()（同じ人に同じ名前は1つだけ。同じ名前にすると「同じ名前のカテゴリがすでにあります」の Error。ensureDefaultCategories は同時に2回呼んでも2つずつにならない）
-- 支出：getExpenses("2026-11")、addExpense({ amount, categoryId, eventId?, spentOn? })、deleteExpense(id)
+- 支出：getExpenses("2026-11")、addExpense({ amount, categoryId?, eventId?, spentOn? })、deleteExpense(id)（eventId があって categoryId が無いときは、予定の種類から KIND_TO_CATEGORY でカテゴリを決める。見つからなければ「その他」、それも無ければカテゴリなし。選んだカテゴリが優先。予定もカテゴリも無ければ「カテゴリを選んでください」の Error。決め方は categoryIdForEvent(kind, categories)。src/lib/supabase/eventCategory.ts）
 - 目標：getGoal()（無ければ null）、saveGoal({ name, targetAmount, months, savedAmount })（1人1つ）
 - 設定：getSettings()（無ければ初期値）、saveSettings({ hourlyWage, nightRate, holidayBonus })（旧設定画面用。給与見込みには使わない）
 - プラン：getPlan()（"free" か "paid"。無ければ "free"）、savePlan(plan)（本当の支払いは無く、切りかえだけ）
@@ -73,8 +73,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 給料の見込み：getShiftIncome(month)（estimateMonthlyShiftIncome で計算。深夜の倍率は 1.25 で固定。外れた予定 excluded・バイト先があるか hasJobs・エラーの理由 error も返す。計算のエラーでは止めず0円）。収入は「手入力の収入 ＋ 給料の見込み」で、ホーム・予算のまとめの shiftIncome にも入っている
 - お試しモード：startTrial()（匿名ログインして見本データを入れる。お試しの人は有料版）、getTrialStatus()（お試し中なら true）、endTrial()（ログアウト）。お試しの人では Google の同期・書き込みをエラーにせず飛ばす（autoSyncCalendar の reason が "trial"）。発表後にデータを消す手順は docs/data-functions.md の「お試しモード」
 - 予定：getEvents("2026-11")、addEvent({ title, kind, startsAt, endsAt?, estimatedAmount, addToGoogle?, jobId? })（addToGoogle の省略時は true で Googleカレンダーにも追加。Google に追加できなくても Error は投げず、戻り値の google.added で分かる）、updateEvent(id, { title, kind, startsAt, endsAt?, estimatedAmount, jobId? })・deleteEvent(id)（Google とつながっている予定は Google も変更・削除する。Google が失敗したらアプリも変えずに Error）。追加・変更・削除とも Google を待つのは8秒まで（CALENDAR_WRITE_TIMEOUT_MS で変えられる。時間切れは、追加なら google.added が false、変更・削除なら Error）、syncGoogleCalendar("2026-11")（Googleカレンダーのその月の予定を同期し、{ added, updated, deleted } を返す）、autoSyncCalendar()（ホーム・カレンダーを開いたときに呼ぶ。前の自動同期から30分以上たっていれば今月と来月を同期する。Error は投げず、結果を戻り値で返す）
-- 予想と実際：getMissedEvents(month?)（記録し忘れた予定。終わっていて結びついた支出が無いもの。work と予想0円は外す）、getEventActuals(month?)（予定ごとの予想・実際・差とまとめ）、getKindAverages()（種類ごとの実際の平均）、linkExpenseToEvent(expenseId, eventId | null)（記録済みの支出を予定に結びつける・外す）。「実際」は expenses.event_id で結びついた支出の合計なので、支出を記録するときは addExpense に eventId を渡す
-- まとめ（src/lib/summary.ts）：getHomeSummary(today?)（ホーム画面の数字。予定分込みの日ごとの目安と plannedTotal・normalLeft・shortage、収入の incomeTotal・manualIncomeTotal・shiftIncome も返す）、getBudgetSummary(month?)（予算画面の数字）。`import { ... } from "@/lib/summary"`
+- 予想と実際：getMissedEvents(month?)（記録し忘れた予定。終わっていて結びついた支出が無いもの。work と予想0円は外す）、getEventActuals(month?)（予定ごとの予想・実際・差とまとめ）、getKindAverages()（種類ごとの実際の平均）、linkExpenseToEvent(expenseId, eventId | null)（記録済みの支出を予定に結びつける・外す。カテゴリが空の支出を結びつけるときは、予定の種類からカテゴリを入れる）。「実際」は expenses.event_id で結びついた支出の合計なので、支出を記録するときは addExpense に eventId を渡す
+- まとめ（src/lib/summary.ts）：getHomeSummary(today?)（ホーム画面の数字。予定分込みの日ごとの目安と plannedTotal・normalLeft・shortage、収入の incomeTotal・manualIncomeTotal・shiftIncome も返す）、getBudgetSummary(month?)（予算画面の数字）。記録していない過ぎた予定（その月の1日〜昨日に始まり、work・予想0円・記録済みでないもの）は、予想金額を使った分（今月あと・今週使った・カテゴリの spent）に数え、estimatedSpent（件数・合計・一覧）で返す。今日の予定は日付が変わってから数える。記録済みの予定は予想を数えず実際の支出だけ（予定で使う見込みにも入れない）。画面の件数は getMissedEvents ではなく estimatedSpent.events を使う（#94）。`import { ... } from "@/lib/summary"`
 - AI（src/lib/ai/advice.ts）：getAdvice()（先読みアドバイス1〜2文。Error は投げず、AIで作ったか決まった文かも返す）。AI を使うのは有料版（plan が "paid"）だけで、無料版は AI を呼ばずに決まった応援の言葉を返す（source が "cheer"、plan が "free"。言葉は src/lib/ai/cheer.ts で、画面担当が直してよい）。有料版で作り直すのは、その日のアドバイスがまだ無いときと、大きな出費（予定は今日〜2週間、支出は今月で、大きな出費の金額以上）・こだわり・AI への指示の版（prompts.ts の PROMPT_VERSION）のどれかが変わったときだけ（指紋は src/lib/ai/adviceKey.ts）。AI には toAdviceInput(ホームのまとめ, { bigExpenses, commitments }) を渡す。`import { getAdvice } from "@/lib/ai/advice"`。src/lib/ai/gemini.ts はサーバー専用なので画面から import しない
 - AI の金額の予想（#57。src/lib/ai/estimate.ts）：estimateEventWithAi(title)（予定のタイトルから { kind, estimatedAmount, source }。Error は投げず、AI が使えなければタイトルの言葉の予想で source が "keyword"）。AI を使うのは有料版とお試しの人だけで、1日に有料版20回・お試し5回（ai_usage テーブルで数える）。Google 同期の新しい予定もまとめて AI で予想する（タイトルにバイト先の名前がある予定は AI に聞かずにバイト）。AI への指示は仮で src/lib/ai/estimatePrompt.ts（計算担当が prompts.ts に移す）
   - 覚えた金額（estimate_memory。本人の分だけ）：AI に聞く前に、タイトル（前後の空白・全角半角・大文字小文字をそろえて完全に同じもの）で探し、あれば AI を呼ばず回数も数えない（source が "memory"）。本人が予定を保存・変更したときの種類・金額（期限なし。AI より優先）と、AI の予想（有料版だけ、90日以内）を使う。無料版は本人の記録だけ。バイト先の名前で決まる予定はそちらが先（src/lib/ai/estimateMemory.ts）

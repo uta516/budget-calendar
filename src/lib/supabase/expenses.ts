@@ -1,7 +1,9 @@
 import type { Tables } from "@/types/database";
+import { getCategories } from "./categories";
+import { categoryIdForEvent } from "./eventCategory";
 import {
   assertFound,
-  assertOwnEvent,
+  getOwnEventKind,
   assertYen,
   fail,
   getSupabase,
@@ -15,7 +17,12 @@ export type Expense = Tables<"expenses">;
 export type NewExpense = {
   /** 金額（円の整数） */
   amount: number;
-  categoryId: number;
+  /**
+   * カテゴリ。予定（eventId）があるときは省略・null にでき、予定の種類から決める
+   * （KIND_TO_CATEGORY。見つからなければ「その他」、それも無ければカテゴリなし）。
+   * 渡したときは、渡したカテゴリを使う。予定もカテゴリも無ければ Error
+   */
+  categoryId?: number | null;
   /** 予定に結びつける場合だけ */
   eventId?: number;
   /** "YYYY-MM-DD"。省略したら今日 */
@@ -55,6 +62,9 @@ export async function getExpenses(month: string, client?: DataClient): Promise<E
   return data;
 }
 
+/** 支出のカテゴリが無いときのエラーの文 */
+export const CATEGORY_REQUIRED_MESSAGE = "カテゴリを選んでください";
+
 /** 支出を追加する */
 export async function addExpense({
   amount,
@@ -67,9 +77,14 @@ export async function addExpense({
   if (!DATE_PATTERN.test(date)) {
     throw new Error("日付は \"2026-11-14\" の形で指定してください");
   }
-  // 予定と結びつけるときは、先に自分の予定かを確かめる（linkExpenseToEvent と同じ）
+  let category = categoryId ?? null;
   if (eventId !== undefined && eventId !== null) {
-    await assertOwnEvent(eventId);
+    // 予定と結びつけるときは、先に自分の予定かを確かめる（linkExpenseToEvent と同じ）
+    const kind = await getOwnEventKind(eventId);
+    // カテゴリを選んでいなければ、予定の種類から決める（選んでいればそちらを使う）
+    if (category === null) category = categoryIdForEvent(kind, await getCategories());
+  } else if (category === null) {
+    throw new Error(CATEGORY_REQUIRED_MESSAGE);
   }
   const userId = await getUserId();
   const { data, error } = await getSupabase()
@@ -77,7 +92,7 @@ export async function addExpense({
     .insert({
       user_id: userId,
       amount,
-      category_id: categoryId,
+      category_id: category,
       event_id: eventId ?? null,
       spent_on: date,
     })

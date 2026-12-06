@@ -5,6 +5,7 @@ export * from "./incomes";
 export * from "./fixedCosts";
 export * from "./categories";
 export * from "./expenses";
+export * from "./eventCategory";
 export * from "./goals";
 export * from "./settings";
 export * from "./commitments";

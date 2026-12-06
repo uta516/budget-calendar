@@ -38,13 +38,22 @@ export function fail(message: string, cause?: unknown): never {
  * 支出に event_id を付ける前に使う（外部キーの確認は RLS を通らないので、他人の予定の id でも付けられてしまうため）
  */
 export async function assertOwnEvent(eventId: number, client?: DataClient): Promise<void> {
+  await getOwnEventKind(eventId, client);
+}
+
+/**
+ * 自分の予定かを確かめて、その種類を返す（assertOwnEvent と同じ確かめ方）。
+ * 予定に結びつける支出のカテゴリを、予定の種類から決めるときに使う
+ */
+export async function getOwnEventKind(eventId: number, client?: DataClient): Promise<string> {
   const { data, error } = await getSupabase(client)
     .from("events")
-    .select("id")
+    .select("id, kind")
     .eq("id", eventId)
     .maybeSingle();
   if (error) fail("予定の読み込みに失敗しました", error);
   if (!data) throw new Error("結びつける予定が見つかりませんでした");
+  return data.kind;
 }
 
 /**
