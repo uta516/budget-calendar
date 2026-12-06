@@ -4,16 +4,20 @@
 import { estimateEvent } from "../budget";
 import type { EventKind } from "../supabase/eventInput";
 
-/** 予想の結果。source：ai＝AI で予想した、keyword＝タイトルの言葉で決めた（無料版・AI が失敗・回数の上限など） */
+/**
+ * 予想の結果。source：memory＝覚えた記録（前に本人が保存した金額など。AI は呼んでいない）、ai＝AI で予想した、
+ * keyword＝タイトルの言葉で決めた（無料版・AI が失敗・回数の上限など）
+ */
 export type EventEstimateResult = {
   kind: EventKind;
   estimatedAmount: number;
-  source: "ai" | "keyword";
+  source: "memory" | "ai" | "keyword";
 };
 
 /**
  * 予定のタイトルから、種類と予想金額を予想する（予定の追加画面の「AIで予想」ボタン）。
- * 有料版（お試しの人も）だけ AI を使う。Error は投げず、失敗したらタイトルの言葉で決めた予想（source: "keyword"）を返す
+ * 先に覚えた記録を探し、あればそれ（source: "memory"。AI は呼ばず、回数も数えない）。
+ * 無かったら、有料版（お試しの人も）だけ AI を使う。Error は投げず、失敗したらタイトルの言葉で決めた予想（source: "keyword"）を返す
  */
 export async function estimateEventWithAi(title: string): Promise<EventEstimateResult> {
   const keyword = (): EventEstimateResult => ({ ...estimateEvent(title), source: "keyword" });
@@ -25,7 +29,8 @@ export async function estimateEventWithAi(title: string): Promise<EventEstimateR
     });
     const body = (await res.json().catch(() => null)) as Partial<EventEstimateResult> | null;
     if (!res.ok || !body?.kind || typeof body.estimatedAmount !== "number") return keyword();
-    return { kind: body.kind, estimatedAmount: body.estimatedAmount, source: body.source === "ai" ? "ai" : "keyword" };
+    const source = body.source === "ai" || body.source === "memory" ? body.source : "keyword";
+    return { kind: body.kind, estimatedAmount: body.estimatedAmount, source };
   } catch {
     return keyword();
   }

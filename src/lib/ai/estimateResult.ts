@@ -12,11 +12,14 @@ export const AI_ESTIMATE_MAX_AMOUNT = 100_000;
 /** 1回の AI の呼び出しで聞くタイトルの数の上限。超えた分はキーワードの予想 */
 export const AI_ESTIMATE_BATCH = 20;
 
-/** 予想の結果。source：ai＝AI で予想、keyword＝タイトルの言葉で決めた（estimateEvent） */
+/**
+ * 予想の結果。source：memory＝覚えた記録（本人が前に保存した・前に AI が予想した。estimateMemory.ts）、
+ * ai＝AI で予想、keyword＝タイトルの言葉で決めた（estimateEvent）
+ */
 export type EventEstimate = {
   kind: EventKind;
   estimatedAmount: number;
-  source: "ai" | "keyword";
+  source: "memory" | "ai" | "keyword";
 };
 
 /** キーワード（estimateEvent）での予想 */

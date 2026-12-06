@@ -38,10 +38,13 @@ export default function AiEstimateButton({ title, onResult }: Props) {
     const result = await estimateEventWithAi(title.trim()); // Error は投げない
     onResult(result);
     const label = KIND_STYLES[result.kind].label;
+    const yen = `${result.estimatedAmount.toLocaleString("ja-JP")}円`;
     setMessage(
-      result.source === "ai"
-        ? `AI が「${label}」・${result.estimatedAmount.toLocaleString("ja-JP")}円と予想しました。手で直せます`
-        : `AI で予想できなかったので、タイトルの言葉で「${label}」・${result.estimatedAmount.toLocaleString("ja-JP")}円を入れました`,
+      result.source === "memory"
+        ? `前に使った金額です：「${label}」・${yen}。手で直せます`
+        : result.source === "ai"
+          ? `AI が「${label}」・${yen}と予想しました。手で直せます`
+          : `AI で予想できなかったので、タイトルの言葉で「${label}」・${yen}を入れました`,
     );
     setLoading(false);
   }

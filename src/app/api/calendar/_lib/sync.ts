@@ -350,7 +350,8 @@ export async function syncCalendarMonths(
     }
 
     // 2. 新しく入れる予定の種類と予想金額を、すべての月の分まとめて1回で予想する（#57。有料版だけ AI、ほかはキーワード）。
-    //    タイトルに登録したバイト先の名前がある予定はバイトに決まるので（#58）、AI には聞かない
+    //    先に覚えた金額（本人が前に保存した金額など）を探し、覚えていないタイトルだけを AI に聞く（estimateEventsWithAi の中）。
+    //    タイトルに登録したバイト先の名前がある予定はバイトに決まるので（#58）、覚えた金額も AI も使わない
     const inserts = plans
       .flatMap((plan) => plan.toInsert)
       .filter((row) => jobFromTitle(row.title, jobs) === null);

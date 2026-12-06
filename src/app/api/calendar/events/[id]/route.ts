@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { oneHourLater, toEventRow, type EventInput } from "@/lib/supabase/eventInput";
 import { assertOwnJob } from "@/lib/supabase/helpers";
+import { rememberUserEstimate } from "@/lib/supabase/estimateMemory";
 import { deleteEvent as deleteGoogleEvent, patchEvent } from "../../_lib/google";
 import { getAccessToken, RELOGIN_MESSAGE, toCalendarSyncError } from "../../_lib/sync";
 import { calendarWriteTimeoutMs, GoogleTimeoutError, withTimeout } from "../../_lib/timeout";
@@ -57,6 +58,7 @@ async function loadEvent(ctx: RouteContext<"/api/calendar/events/[id]">) {
  *   （そのままだと、次の同期で「Googleで消された予定」として消えてしまうため）
  * - Google の呼び出し（トークンの準備を含む）は8秒で打ち切る（CALENDAR_WRITE_TIMEOUT_MS で変えられる）。
  *   時間切れなら DB は変えずに 504 を返す
+ * - 変更できたら、そのタイトルの種類と金額を覚え直す（estimate_memory。AI の予想より優先）
  * 戻り値：変更後の予定
  */
 export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/calendar/events/[id]">) {
@@ -117,6 +119,8 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/calend
     console.error("[calendar-write] 予定の変更の保存に失敗:", error.message);
     return errorResponse(500, "予定の変更に失敗しました");
   }
+  // 本人が直した種類と金額を、このタイトルの金額として覚え直す（AI の予想より優先。失敗しても止めない）
+  await rememberUserEstimate(supabase, user.id, row);
   return NextResponse.json(data);
 }
 
