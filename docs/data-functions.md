@@ -33,7 +33,7 @@ Supabase のデータを読み書きする関数です。中身は `src/lib/supa
 | | `addCategory(name, monthlyBudget)` | 追加したカテゴリ |
 | | `updateCategory(id, name, monthlyBudget)` | 変更したカテゴリ |
 | | `deleteCategory(id)` | なし（そのカテゴリの支出は「カテゴリなし」になる） |
-| | `ensureDefaultCategories()` | カテゴリの配列。0件なら 食費 25000、遊び・飲み会 12000、旅行 12000、交通費 3000、その他 10300 を作ってから返す |
+| | `ensureDefaultCategories()` | カテゴリの配列。0件なら 食費 25000、遊び・飲み会 12000、旅行 12000、交通費 3000、その他 10300 を作ってから返す（ほぼ同時に2回呼んでも2つずつにならない） |
 | 支出 | `getExpenses(month)` | その月の支出の配列（新しい日付順）。`month` は `"2026-11"` の形 |
 | | `addExpense({ amount, categoryId, eventId?, spentOn? })` | 追加した支出。`spentOn`（`"2026-11-14"` の形）を省略したら今日。`eventId` を渡すとその予定と結びつく（予想と実際の「実際」に入る）。先に自分の予定かを確かめ、見つからなければ「結びつける予定が見つかりませんでした」の Error |
 | | `deleteExpense(id)` | なし |
@@ -169,6 +169,12 @@ const category = await addCategory("推し活", 5000);
 await updateCategory(category.id, "推し活", 8000);
 await deleteCategory(category.id);
 ```
+
+- **同じ人に同じ名前のカテゴリは1つだけ**（`unique (user_id, name)`。`supabase/migrations/0014_categories_unique.sql`）。名前は前後の空白を取って比べる（全角・半角、大文字・小文字は別の名前）
+  - `addCategory`・`updateCategory` で同じ名前にしようとすると、「同じ名前のカテゴリがすでにあります。別の名前にしてください」の Error（`DUPLICATE_CATEGORY_MESSAGE`）
+- `ensureDefaultCategories()` は、同じ名前がすでにあれば入れない（upsert の `ignoreDuplicates`）。予算画面と記録画面などで、ほぼ同時に2回呼ばれても初期カテゴリが2つずつにならない（前は2つずつできる不具合があった）
+- お試しの見本データ（`/api/trial/start`）も同じ決まりで入れる
+- 0014 では、すでに重複していたカテゴリを片付けた（同じ人・同じ名前で id がいちばん小さいものを残し、予算の金額は残すほうのまま。余分なほうの支出は残すほうに付け替えてから消した）
 
 ### 支出
 
@@ -662,17 +668,17 @@ AI を呼ぶ回数を減らして費用を抑え、金額をすぐ出すため�
 - 有料版で試すときは、同じページの「プラン（無料版・有料版）」で「有料版にする」を押す
 - 失敗の理由はターミナルの `[ai-estimate]` のログに出る
 
-### 0012（ai_usage）・0013（estimate_memory）の記録の合わせ方（あとでやること）
-0012 と 0013 は、データベースの入口（プーラー）につながらなかったので、**Supabase のダッシュボードの SQL Editor で直接動かして入れました**（テーブルと RLS はできている）。
-そのため、Supabase の「入れた migration の記録」には 0012・0013 がまだ載っていません。入口につながるようになったら、次の手順で「入れ済み」として記録します。
+### 0012（ai_usage）・0013（estimate_memory）・0014（categories の決まり）の記録の合わせ方（あとでやること）
+0012・0013・0014 は、データベースの入口（プーラー）につながらなかったので、**Supabase のダッシュボードの SQL Editor で直接動かして入れました**（テーブル・RLS・決まりはできている）。
+そのため、Supabase の「入れた migration の記録」には 0012・0013・0014 がまだ載っていません。入口につながるようになったら、次の手順で「入れ済み」として記録します。
 
 ```
-npx supabase migration list --remote                               # 0012・0013 が Local にだけあり、Remote が空なのを確かめる
-npx supabase migration repair 0012 0013 --status applied --remote  # 「入れ済み」として記録する（SQL は動かさない。テーブルは作り直さない）
-npx supabase migration list --remote                               # 0012・0013 が Local・Remote の両方に並んだのを確かめる
+npx supabase migration list --remote                                    # 0012〜0014 が Local にだけあり、Remote が空なのを確かめる
+npx supabase migration repair 0012 0013 0014 --status applied --remote  # 「入れ済み」として記録する（SQL は動かさない。テーブルは作り直さない）
+npx supabase migration list --remote                                    # 0012〜0014 が Local・Remote の両方に並んだのを確かめる
 ```
 
-- **記録する前に `db push` をしない**：0012 をもう一度動かそうとして「relation "ai_usage" already exists」で止まる（0014 以降も入らない）
+- **記録する前に `db push` をしない**：0012 をもう一度動かそうとして「relation "ai_usage" already exists」で止まる（0015 以降も入らない）
 - 次に migration を足す人は、先にこの記録をしてから `db push` する
 - 型ファイル（`src/types/database.ts`）は、入口を通らない管理用の API（`npx supabase gen types typescript --remote`）で作り直し済み
 

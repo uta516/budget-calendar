@@ -62,7 +62,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 使い方と呼び出し例は docs/data-functions.md を見る。`import { ... } from "@/lib/supabase"` で、"use client" のコンポーネントから呼ぶ。
 - 収入：getIncomes、addIncome(name, amount)、updateIncome(id, name, amount)、deleteIncome(id)
 - 固定費：getFixedCosts、addFixedCost(name, amount)、updateFixedCost(id, name, amount)、deleteFixedCost(id)
-- カテゴリ：getCategories、addCategory(name, monthlyBudget)、updateCategory(id, name, monthlyBudget)、deleteCategory(id)、ensureDefaultCategories()
+- カテゴリ：getCategories、addCategory(name, monthlyBudget)、updateCategory(id, name, monthlyBudget)、deleteCategory(id)、ensureDefaultCategories()（同じ人に同じ名前は1つだけ。同じ名前にすると「同じ名前のカテゴリがすでにあります」の Error。ensureDefaultCategories は同時に2回呼んでも2つずつにならない）
 - 支出：getExpenses("2026-11")、addExpense({ amount, categoryId, eventId?, spentOn? })、deleteExpense(id)
 - 目標：getGoal()（無ければ null）、saveGoal({ name, targetAmount, months, savedAmount })（1人1つ）
 - 設定：getSettings()（無ければ初期値）、saveSettings({ hourlyWage, nightRate, holidayBonus })（旧設定画面用。給与見込みには使わない）
@@ -78,7 +78,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - AI（src/lib/ai/advice.ts）：getAdvice()（先読みアドバイス1〜2文。Error は投げず、AIで作ったか決まった文かも返す）。AI を使うのは有料版（plan が "paid"）だけで、無料版は AI を呼ばずに決まった応援の言葉を返す（source が "cheer"、plan が "free"。言葉は src/lib/ai/cheer.ts で、画面担当が直してよい）。有料版で作り直すのは、その日のアドバイスがまだ無いときと、大きな出費（予定は今日〜2週間、支出は今月で、大きな出費の金額以上）・こだわり・AI への指示の版（prompts.ts の PROMPT_VERSION）のどれかが変わったときだけ（指紋は src/lib/ai/adviceKey.ts）。AI には toAdviceInput(ホームのまとめ, { bigExpenses, commitments }) を渡す。`import { getAdvice } from "@/lib/ai/advice"`。src/lib/ai/gemini.ts はサーバー専用なので画面から import しない
 - AI の金額の予想（#57。src/lib/ai/estimate.ts）：estimateEventWithAi(title)（予定のタイトルから { kind, estimatedAmount, source }。Error は投げず、AI が使えなければタイトルの言葉の予想で source が "keyword"）。AI を使うのは有料版とお試しの人だけで、1日に有料版20回・お試し5回（ai_usage テーブルで数える）。Google 同期の新しい予定もまとめて AI で予想する（タイトルにバイト先の名前がある予定は AI に聞かずにバイト）。AI への指示は仮で src/lib/ai/estimatePrompt.ts（計算担当が prompts.ts に移す）
   - 覚えた金額（estimate_memory。本人の分だけ）：AI に聞く前に、タイトル（前後の空白・全角半角・大文字小文字をそろえて完全に同じもの）で探し、あれば AI を呼ばず回数も数えない（source が "memory"）。本人が予定を保存・変更したときの種類・金額（期限なし。AI より優先）と、AI の予想（有料版だけ、90日以内）を使う。無料版は本人の記録だけ。バイト先の名前で決まる予定はそちらが先（src/lib/ai/estimateMemory.ts）
-  - 0012_ai_usage.sql・0013_estimate_memory.sql は SQL Editor で直接入れたので、入口につながったら `migration repair 0012 0013 --status applied --remote` で記録してから db push する（docs/data-functions.md の「0012（ai_usage）・0013（estimate_memory）の記録の合わせ方」）
+  - 0012_ai_usage.sql・0013_estimate_memory.sql・0014_categories_unique.sql は SQL Editor で直接入れたので、入口につながったら `migration repair 0012 0013 0014 --status applied --remote` で記録してから db push する（docs/data-functions.md の「0012（ai_usage）・0013（estimate_memory）・0014（categories の決まり）の記録の合わせ方」）
 - 失敗したときは日本語のメッセージの Error を投げる
 - これらができるまで、画面は src/lib/dummy.ts の仮データを使う
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { toJstDate } from "@/lib/supabase/month";
 import { buildTrialSeed } from "@/lib/supabase/trialSeed";
+import { CATEGORY_UNIQUE_COLUMNS } from "@/lib/supabase/categories";
 
 function errorResponse(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
@@ -54,11 +55,20 @@ export async function POST() {
 
   const seed = buildTrialSeed(toJstDate(new Date()));
 
-  const { data: categories, error: categoryError } = await supabase
+  // カテゴリは ensureDefaultCategories と同じ決まり：同じ名前がすでにあれば入れない（unique (user_id, name)）。
+  // お試しを同時に2回始めても、エラーにも2つずつにもならないように、入れたあと読み直して名前と id をそろえる
+  const { error: categoryError } = await supabase
     .from("categories")
-    .insert(seed.categories.map((c) => ({ user_id: userId, name: c.name, monthly_budget: c.monthlyBudget })))
-    .select("id, name");
+    .upsert(
+      seed.categories.map((c) => ({ user_id: userId, name: c.name, monthly_budget: c.monthlyBudget })),
+      { onConflict: CATEGORY_UNIQUE_COLUMNS, ignoreDuplicates: true },
+    );
   if (categoryError) return fail("カテゴリの追加", categoryError.message);
+  const { data: categories, error: categoryReadError } = await supabase
+    .from("categories")
+    .select("id, name")
+    .eq("user_id", userId);
+  if (categoryReadError) return fail("カテゴリの読み込み", categoryReadError.message);
 
   const { data: jobs, error: jobError } = await supabase
     .from("jobs")
