@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  DUPLICATE_CATEGORY_MESSAGE,
   addCategory,
   addEvent,
   addExpense,
@@ -861,9 +862,34 @@ export default function DataCheck() {
 
     // カテゴリ
     const categories = await step("ensureDefaultCategories", ensureDefaultCategories, count);
+    // ほぼ同時に2回呼んでも、同じ名前のカテゴリが2つずつにならないこと（0014 の決まりと ignoreDuplicates）
+    await step(
+      "ensureDefaultCategories を同時に2回（2つずつにならない）",
+      async () => {
+        const [a, b] = await Promise.all([ensureDefaultCategories(), ensureDefaultCategories()]);
+        const names = (await getCategories()).map((c) => c.name);
+        const dups = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+        if (dups.length > 0) throw new Error(`同じ名前のカテゴリがあります：${dups.join("・")}`);
+        return `${names.length}件・同じ名前なし（1回目 ${a.length}件・2回目 ${b.length}件）`;
+      },
+      (v) => v,
+    );
     const category = await step("addCategory", () => addCategory("テストカテゴリ", 1000));
     if (category) {
       await step("updateCategory", () => updateCategory(category.id, "テストカテゴリ（変更）", 2000));
+      await step(
+        "addCategory（同じ名前はエラーになる）",
+        async () => {
+          const dup = await addCategory("テストカテゴリ（変更）", 1).catch((e: unknown) => {
+            if (e instanceof Error && e.message === DUPLICATE_CATEGORY_MESSAGE) return null;
+            throw e;
+          });
+          if (dup === null) return `期待どおりのエラー：${DUPLICATE_CATEGORY_MESSAGE}`;
+          await deleteCategory(dup.id);
+          throw new Error("同じ名前でも追加できてしまいました（追加したものは消しました）");
+        },
+        (v) => v,
+      );
     }
     await step("getCategories", getCategories, count);
 
