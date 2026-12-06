@@ -3,7 +3,9 @@
 
 import type { Expense } from "./expenses";
 import { getEvents } from "./events";
-import { assertFound, assertOwnEvent, fail, getSupabase, type DataClient } from "./helpers";
+import { getCategories } from "./categories";
+import { categoryIdForEvent } from "./eventCategory";
+import { assertFound, fail, getOwnEventKind, getSupabase, type DataClient } from "./helpers";
 import { getExpensesForEvents } from "./linkedExpenses";
 import { currentMonth, isMonth } from "./month";
 import {
@@ -99,15 +101,29 @@ export async function getKindAverages(client?: DataClient): Promise<KindAverage[
 /**
  * 記録済みの支出を、予定に結びつける（eventId を null にすると結びつきを外す）。
  * 記録し忘れの一覧から「もう記録してある支出」を選んで結びつけるときに使う。
+ * カテゴリが空の支出を結びつけるときは、予定の種類からカテゴリを決めて入れる（addExpense と同じ決まり）。
+ * カテゴリが入っている支出と、結びつきを外すとき（null）は、カテゴリを変えない
  */
 export async function linkExpenseToEvent(expenseId: number, eventId: number | null): Promise<Expense> {
   // 結びつけるときは、先に自分の予定かを確かめる（addExpense と同じ）
-  if (eventId !== null) await assertOwnEvent(eventId);
+  const kind = eventId !== null ? await getOwnEventKind(eventId) : null;
   const { data, error } = await getSupabase()
     .from("expenses")
     .update({ event_id: eventId })
     .eq("id", expenseId)
     .select();
   if (error) fail("支出と予定の結びつけに失敗しました", error);
-  return assertFound(data);
+  const linked = assertFound(data);
+  if (kind === null || linked.category_id !== null) return linked;
+
+  const categoryId = categoryIdForEvent(kind, await getCategories());
+  if (categoryId === null) return linked;
+  const { data: updated, error: categoryError } = await getSupabase()
+    .from("expenses")
+    .update({ category_id: categoryId })
+    .eq("id", expenseId)
+    .is("category_id", null) // 間に本人が選んだカテゴリは変えない
+    .select();
+  if (categoryError) fail("支出のカテゴリの保存に失敗しました", categoryError);
+  return updated?.[0] ?? linked;
 }

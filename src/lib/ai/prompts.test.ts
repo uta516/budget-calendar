@@ -33,6 +33,7 @@ function homeSummary(): HomeSummary {
     freeMoney: 60000, monthLeft: 50000, weekBudget: 13540, weekSpent: 1000,
     weekLeft: 12540, todayGuide: 1700, plannedTotal: 4000, normalLeft: 8540,
     shortage: 0, plannedUntilMonthEnd: { amount: 15000, count: 2 }, dailyMoney: 35000,
+    estimatedSpent: { amount: 0, count: 0, weekAmount: 0, weekCount: 0, events: [] },
     upcomingEvents: [{
       id: 1, title: "飲み会", kind: "drink", startsAt: "2026-12-04T10:00:00Z",
       date: "2026-12-04", estimatedAmount: 4000,

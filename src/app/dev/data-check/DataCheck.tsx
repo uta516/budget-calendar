@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import {
+  CATEGORY_REQUIRED_MESSAGE,
   DUPLICATE_CATEGORY_MESSAGE,
   addCategory,
+  categoryIdForEvent,
   addEvent,
   addExpense,
   addFixedCost,
@@ -38,6 +40,7 @@ import {
   getBudgetSummary,
   getHomeSummary,
   type BudgetSummary,
+  type EstimatedSpending,
   type HomeSummary,
 } from "@/lib/summary";
 
@@ -335,6 +338,30 @@ function JobsPanel() {
         </ul>
       )}
     </section>
+  );
+}
+
+/** 記録していない過ぎた予定を予想金額で数えた分（#94）の中身を見る */
+function EstimatedSpentView({ spent, showWeek = false }: { spent: EstimatedSpending; showWeek?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1 rounded border border-black/[.08] p-2 dark:border-white/[.145]">
+      <p>
+        📝 予想で数えている使った分（estimatedSpent）：{spent.count}件・{yen(spent.amount)}
+        {showWeek && `（うち今週 ${spent.weekCount}件・${yen(spent.weekAmount)}）`}
+      </p>
+      <p className="text-xs text-zinc-500">
+        昨日までに始まった予定で、work・予想0円でなく、支出が結びついていないもの。支出を記録して予定に結びつけると消えます
+      </p>
+      {spent.events.length > 0 && (
+        <ul className="text-xs">
+          {spent.events.map((e) => (
+            <li key={e.id}>
+              {e.date}　{e.title}（{e.kind}・{yen(e.amount)}）
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -977,6 +1004,78 @@ export default function DataCheck() {
       );
       await step("deleteExpense（結びつけ用）", () => deleteExpense(linkExpense.id), () => "削除しました");
     }
+    // 予定に結びつける支出のカテゴリ（#94）：選んでいなければ予定の種類（meal → 食費）から決める。選んでいればそちら
+    if (pastEvent && categories) {
+      const expected = categoryIdForEvent(pastEvent.kind, categories);
+      const nameOf = (id: number | null) => categories.find((c) => c.id === id)?.name ?? "カテゴリなし";
+      const auto = await step(
+        "addExpense（予定あり・カテゴリなし → 予定の種類のカテゴリ）",
+        async () => {
+          const e = await addExpense({ amount: 500, eventId: pastEvent.id, spentOn: yesterday });
+          if (e.category_id !== expected) {
+            await deleteExpense(e.id);
+            throw new Error(`カテゴリが ${nameOf(e.category_id)} でした（期待は ${nameOf(expected)}）`);
+          }
+          return e;
+        },
+        (e) => `${pastEvent.kind} → ${nameOf(e.category_id)}`,
+      );
+      if (auto) await deleteExpense(auto.id);
+
+      const chosen = categories.find((c) => c.id !== expected);
+      if (chosen) {
+        const picked = await step(
+          "addExpense（予定あり・カテゴリを選ぶ → 選んだほう）",
+          async () => {
+            const e = await addExpense({ amount: 500, categoryId: chosen.id, eventId: pastEvent.id, spentOn: yesterday });
+            if (e.category_id !== chosen.id) {
+              await deleteExpense(e.id);
+              throw new Error(`カテゴリが ${nameOf(e.category_id)} でした（期待は ${chosen.name}）`);
+            }
+            return e;
+          },
+          (e) => `選んだ ${nameOf(e.category_id)} のまま`,
+        );
+        if (picked) await deleteExpense(picked.id);
+      }
+
+      // カテゴリが空の支出を結びつけると、予定の種類のカテゴリが入る（カテゴリが空の支出は画面から作れないので、直接入れる）
+      const blank = await step(
+        "linkExpenseToEvent（カテゴリが空の支出 → 予定の種類のカテゴリ）",
+        async () => {
+          const supabase = createClient();
+          const { data: auth } = await supabase.auth.getUser();
+          if (!auth.user) throw new Error("ログインしていません");
+          const { data, error } = await supabase
+            .from("expenses")
+            .insert({ user_id: auth.user.id, amount: 700, category_id: null, spent_on: yesterday })
+            .select()
+            .single();
+          if (error) throw new Error(`カテゴリが空の支出を入れられませんでした：${error.message}`);
+          const e = await linkExpenseToEvent(data.id, pastEvent.id);
+          if (e.category_id !== expected) {
+            await deleteExpense(data.id);
+            throw new Error(`カテゴリが ${nameOf(e.category_id)} でした（期待は ${nameOf(expected)}）`);
+          }
+          return e;
+        },
+        (e) => `カテゴリなし → ${nameOf(e.category_id)}`,
+      );
+      if (blank) await deleteExpense(blank.id);
+    }
+    // 予定もカテゴリも無い支出は、今までどおりエラー
+    try {
+      const none = await addExpense({ amount: 100 });
+      await deleteExpense(none.id);
+      push({ ok: false, label: "addExpense（予定もカテゴリも無い）", detail: "記録できてしまいました（消しました）" });
+    } catch (e) {
+      const message = (e as Error).message;
+      push({
+        ok: message === CATEGORY_REQUIRED_MESSAGE,
+        label: "addExpense（予定もカテゴリも無い）",
+        detail: `エラー：${message}`,
+      });
+    }
     if (pastEvent) {
       await step("deleteEvent（過ぎた予定）", () => deleteEvent(pastEvent.id), () => "削除しました");
     }
@@ -1324,6 +1423,7 @@ export default function DataCheck() {
             </li>
             <li>普段使いに回せるお金：{yen(home.dailyMoney)}</li>
           </ul>
+          <EstimatedSpentView spent={home.estimatedSpent} showWeek />
           <ShiftIncomeView income={home.shiftIncome} />
           <table className="w-full text-left">
             <thead>
@@ -1369,18 +1469,24 @@ export default function DataCheck() {
               {yen(budget.shiftIncome.totalAmount)}）
             </li>
             <li>今月あと使えるお金：{yen(budget.monthLeft)}</li>
-            <li>カテゴリなしの支出：{yen(budget.uncategorizedSpent)}</li>
+            <li>
+              カテゴリなしの使った額：{yen(budget.uncategorizedSpent)}（うち予想 {yen(budget.uncategorizedEstimated)}
+              {budget.uncategorizedEstimatedEvents.length > 0 &&
+                `：${budget.uncategorizedEstimatedEvents.map((e) => e.title).join("・")}`}
+              ）
+            </li>
             <li>
               カテゴリなしの予定：{yen(budget.uncategorizedPlanned)}
               {budget.uncategorizedPlannedEvents.length > 0 &&
                 `（${budget.uncategorizedPlannedEvents.map((e) => e.title).join("・")}）`}
             </li>
           </ul>
+          <EstimatedSpentView spent={budget.estimatedSpent} />
           <ShiftIncomeView income={budget.shiftIncome} />
           <table className="w-full text-left">
             <thead>
               <tr>
-                <th>カテゴリ</th><th>予算</th><th>使った額</th><th>予定</th><th>残り</th>
+                <th>カテゴリ</th><th>予算</th><th>使った額</th><th>うち予想</th><th>予定</th><th>残り</th>
               </tr>
             </thead>
             <tbody>
@@ -1389,6 +1495,11 @@ export default function DataCheck() {
                   <td>{c.name}</td>
                   <td>{yen(c.budget)}</td>
                   <td>{yen(c.spent)}</td>
+                  <td>
+                    {yen(c.estimated)}
+                    {c.estimatedEvents.length > 0 &&
+                      `（${c.estimatedEvents.map((e) => e.title).join("・")}）`}
+                  </td>
                   <td>
                     {yen(c.planned)}
                     {c.plannedEvents.length > 0 &&

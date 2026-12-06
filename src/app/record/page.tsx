@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   addExpense,
+  categoryIdForEvent,
   ensureDefaultCategories,
   getEvents,
   getMissedEvents,
@@ -88,19 +89,31 @@ export default function RecordPage() {
     };
   }, [today]);
 
-  // ?event の予定を選び、日付をその予定の日にする
+  // 予定を選んだら、その種類で決まるカテゴリを選んだ状態にする（#94。データ担当が追加）。
+  // 見つからなければ「その他」、それも無いときと work の予定は今のカテゴリのまま。選んだあとに変えてもよい
+  function selectCategoryFor(event: PickableEvent) {
+    const id = categoryIdForEvent(event.kind, categories);
+    if (id !== null) setCategoryId(id);
+  }
+
+  // ?event の予定を選び、日付をその予定の日にする（カテゴリも予定の種類から選ぶ）
   useEffect(() => {
-    if (!events || eventFromUrl === null) return;
+    if (!events || eventFromUrl === null || categories.length === 0) return;
     const event = events.find((e) => e.id === eventFromUrl);
     if (!event) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- URL（外のもの）に合わせるため
     setEventId(event.id);
     setDate(event.date);
-  }, [events, eventFromUrl]);
+    const id = categoryIdForEvent(event.kind, categories);
+    if (id !== null) setCategoryId(id);
+  }, [events, eventFromUrl, categories]);
 
   function selectEvent(event: PickableEvent | null) {
     setEventId(event?.id ?? null);
-    if (event) setDate(event.date);
+    if (event) {
+      setDate(event.date);
+      selectCategoryFor(event);
+    }
   }
 
   /** 記録したあとに入力を最初に戻す（この画面は隠れて残るので、次に開いたとき前の入力が残らないように） */
