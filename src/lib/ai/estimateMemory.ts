@@ -18,6 +18,8 @@ export type MemoryRow = {
   amount: number;
   source: string;
   updated_at: string;
+  /** AI の記録のときの、AI への指示の版（ESTIMATE_PROMPT_VERSION を文字にしたもの）。本人の記録と、版をつなぐ前の AI の記録は null */
+  prompt_version: string | null;
 };
 
 /** 覚える記録（DB に書く形。user_id は書くときに足す） */
@@ -26,6 +28,8 @@ export type MemoryWrite = {
   kind: EventKind;
   amount: number;
   source: "user" | "ai";
+  /** AI の記録のときの指示の版。本人の記録は省略（null で書く） */
+  prompt_version?: string;
 };
 
 /**
@@ -45,19 +49,22 @@ function isKind(value: unknown): value is EventKind {
 /**
  * 読んだ記録のうち、使えるものを「そろえたタイトル → 予想（source: "memory"）」にする。
  * - 本人の記録（user）は期限なし
- * - AI の記録（ai）は includeAi のときだけ、MEMORY_AI_MAX_AGE_DAYS 日以内のものだけ（無料版は includeAi: false）
+ * - AI の記録（ai）は includeAi のときだけ、MEMORY_AI_MAX_AGE_DAYS 日以内で、
+ *   指示の版が promptVersion と同じものだけ（無料版は includeAi: false）。
+ *   版が違う・null（版をつなぐ前に覚えた）の AI の記録は使わず、もう一度 AI に聞く
+ * - 本人の記録は版を見ない
  * - 種類・金額がおかしい行は使わない
  */
 export function usableMemory(
   rows: readonly MemoryRow[],
-  options: { includeAi: boolean; now: Date },
+  options: { includeAi: boolean; now: Date; promptVersion: string },
 ): Map<string, EventEstimate> {
   const oldest = options.now.getTime() - MEMORY_AI_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
   const map = new Map<string, EventEstimate>();
   for (const row of rows) {
     if (!isKind(row.kind) || !Number.isInteger(row.amount) || row.amount < 0) continue;
     if (row.source === "ai") {
-      if (!options.includeAi) continue;
+      if (!options.includeAi || row.prompt_version !== options.promptVersion) continue;
       const time = Date.parse(row.updated_at);
       if (Number.isNaN(time) || time < oldest) continue;
     } else if (row.source !== "user") {
@@ -86,15 +93,25 @@ export function applyMemory(
 
 /**
  * AI の予想のうち、覚えるもの（AI の答えを使えたものだけ。キーワードに戻したものは覚えない）。
- * 同じそろえたタイトルは1つにする
+ * 同じそろえたタイトルは1つにする。promptVersion（今の指示の版）も一緒に覚える
  */
-export function aiMemoryWrites(titles: readonly string[], estimates: readonly EventEstimate[]): MemoryWrite[] {
+export function aiMemoryWrites(
+  titles: readonly string[],
+  estimates: readonly EventEstimate[],
+  promptVersion: string,
+): MemoryWrite[] {
   const writes = new Map<string, MemoryWrite>();
   titles.forEach((title, i) => {
     const estimate = estimates[i];
     const key = titleKey(title);
     if (!estimate || estimate.source !== "ai" || key === null || writes.has(key)) return;
-    writes.set(key, { title_key: key, kind: estimate.kind, amount: estimate.estimatedAmount, source: "ai" });
+    writes.set(key, {
+      title_key: key,
+      kind: estimate.kind,
+      amount: estimate.estimatedAmount,
+      source: "ai",
+      prompt_version: promptVersion,
+    });
   });
   return [...writes.values()];
 }

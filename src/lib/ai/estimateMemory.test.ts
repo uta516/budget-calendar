@@ -9,6 +9,7 @@ import {
 } from "./estimateMemory";
 
 const now = new Date("2026-12-05T12:00:00.000Z");
+const VERSION = "1";
 const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
 const row = (over: Partial<MemoryRow>): MemoryRow => ({
   title_key: "サークル飲み会",
@@ -16,6 +17,7 @@ const row = (over: Partial<MemoryRow>): MemoryRow => ({
   amount: 3500,
   source: "user",
   updated_at: daysAgo(1),
+  prompt_version: null,
   ...over,
 });
 
@@ -42,16 +44,16 @@ describe("titleKey（タイトルのそろえ方）", () => {
 
 describe("usableMemory（使える記録）", () => {
   it("本人の記録は期限なしで使う（無料版でも）", () => {
-    const map = usableMemory([row({ updated_at: daysAgo(1000) })], { includeAi: false, now });
+    const map = usableMemory([row({ updated_at: daysAgo(1000) })], { includeAi: false, now, promptVersion: VERSION });
     expect(map.get("サークル飲み会")).toEqual({ kind: "drink", estimatedAmount: 3500, source: "memory" });
   });
 
   it("AI の記録は有料版だけ、90日以内だけ使う", () => {
-    const ai = row({ source: "ai", updated_at: daysAgo(MEMORY_AI_MAX_AGE_DAYS - 1) });
-    expect(usableMemory([ai], { includeAi: true, now }).size).toBe(1);
-    expect(usableMemory([ai], { includeAi: false, now }).size).toBe(0); // 無料版
-    const old = row({ source: "ai", updated_at: daysAgo(MEMORY_AI_MAX_AGE_DAYS + 1) });
-    expect(usableMemory([old], { includeAi: true, now }).size).toBe(0);
+    const ai = row({ source: "ai", updated_at: daysAgo(MEMORY_AI_MAX_AGE_DAYS - 1), prompt_version: VERSION });
+    expect(usableMemory([ai], { includeAi: true, now, promptVersion: VERSION }).size).toBe(1);
+    expect(usableMemory([ai], { includeAi: false, now, promptVersion: VERSION }).size).toBe(0); // 無料版
+    const old = row({ source: "ai", updated_at: daysAgo(MEMORY_AI_MAX_AGE_DAYS + 1), prompt_version: VERSION });
+    expect(usableMemory([old], { includeAi: true, now, promptVersion: VERSION }).size).toBe(0);
   });
 
   it("種類・金額・source・日時がおかしい行は使わない", () => {
@@ -60,9 +62,27 @@ describe("usableMemory（使える記録）", () => {
       row({ title_key: "b", amount: -1 }),
       row({ title_key: "c", amount: 1.5 }),
       row({ title_key: "d", source: "other" }),
-      row({ title_key: "e", source: "ai", updated_at: "おかしい" }),
+      row({ title_key: "e", source: "ai", updated_at: "おかしい", prompt_version: VERSION }),
     ];
-    expect(usableMemory(rows, { includeAi: true, now }).size).toBe(0);
+    expect(usableMemory(rows, { includeAi: true, now, promptVersion: VERSION }).size).toBe(0);
+  });
+});
+
+describe("usableMemory と指示の版（prompt_version）", () => {
+  it("AI の記録は今の版と同じものだけ使う。版が違う・null（版をつなぐ前の記録）は使わない", () => {
+    const same = row({ source: "ai", prompt_version: VERSION });
+    expect(usableMemory([same], { includeAi: true, now, promptVersion: VERSION }).size).toBe(1);
+    const other = row({ source: "ai", prompt_version: "0" });
+    expect(usableMemory([other], { includeAi: true, now, promptVersion: VERSION }).size).toBe(0);
+    const legacy = row({ source: "ai", prompt_version: null });
+    expect(usableMemory([legacy], { includeAi: true, now, promptVersion: VERSION }).size).toBe(0);
+  });
+
+  it("本人の記録は版を見ない（null でも違う版でも使う）", () => {
+    for (const prompt_version of [null, "0", VERSION]) {
+      const user = row({ source: "user", prompt_version });
+      expect(usableMemory([user], { includeAi: false, now, promptVersion: VERSION }).size).toBe(1);
+    }
   });
 });
 
@@ -70,6 +90,7 @@ describe("applyMemory（覚えた記録を当てはめる）", () => {
   const memory = usableMemory([row({}), row({ title_key: "カラオケ", kind: "fun", amount: 2000 })], {
     includeAi: true,
     now,
+    promptVersion: VERSION,
   });
 
   it("覚えたタイトルは記録、覚えていないタイトルは missing（順番・重なりはそのまま）", () => {
@@ -101,10 +122,11 @@ describe("aiMemoryWrites（AI の予想のうち覚えるもの）", () => {
         { kind: "fun", estimatedAmount: 3000, source: "ai" },
         { kind: "fun", estimatedAmount: 3500, source: "ai" }, // 同じそろえたタイトルは最初の1つ
       ],
+      VERSION,
     );
     expect(writes).toEqual([
-      { title_key: "ゼミの打ち上げ", kind: "drink", amount: 4000, source: "ai" },
-      { title_key: "bbq", kind: "fun", amount: 3000, source: "ai" },
+      { title_key: "ゼミの打ち上げ", kind: "drink", amount: 4000, source: "ai", prompt_version: VERSION },
+      { title_key: "bbq", kind: "fun", amount: 3000, source: "ai", prompt_version: VERSION },
     ]);
   });
 });

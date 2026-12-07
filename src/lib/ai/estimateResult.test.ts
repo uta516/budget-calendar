@@ -7,7 +7,7 @@ import {
   mapEstimates,
   titlesToAsk,
 } from "./estimateResult";
-import { buildEstimatePrompt } from "./estimatePrompt";
+import { buildEstimatePrompt } from "./prompts";
 
 describe("titlesToAsk（AI に聞くタイトル）", () => {
   it("同じタイトルは1回だけ", () => {

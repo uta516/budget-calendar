@@ -152,14 +152,21 @@ async function readEstimateUsage(): Promise<number> {
   return data?.count ?? 0;
 }
 
-type MemoryView = { title_key: string; kind: string; amount: number; source: string; updated_at: string };
+type MemoryView = {
+  title_key: string;
+  kind: string;
+  amount: number;
+  source: string;
+  updated_at: string;
+  prompt_version: string | null;
+};
 
 /** 覚えた金額（estimate_memory）。新しい順に最大50件 */
 async function readEstimateMemory(): Promise<MemoryView[]> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from("estimate_memory")
-    .select("title_key, kind, amount, source, updated_at")
+    .select("title_key, kind, amount, source, updated_at, prompt_version")
     .order("updated_at", { ascending: false })
     .limit(50);
   if (error) throw new Error(`覚えた金額を読めませんでした：${error.message}`);
@@ -287,7 +294,7 @@ function AiEstimatePanel() {
       <p className="text-zinc-600 dark:text-zinc-400">
         予定のタイトルから、種類と予想金額を出します（予定は保存しません）。AI を使うのは有料版とお試しの人だけで、1日に有料版20回・お試し5回までです。
         無料版・回数の上限・AI の失敗のときは、タイトルの言葉の予想（source: keyword）になります。下の「プラン（無料版・有料版）」で切りかえて試せます。
-        先に覚えた金額（予定を保存・変更したときの金額と、有料版は90日以内の AI の予想）を探し、あれば AI を呼びません（source: memory）。
+        先に覚えた金額（予定を保存・変更したときの金額と、有料版は90日以内で今の指示の版と同じ AI の予想）を探し、あれば AI を呼びません（source: memory）。
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <input
@@ -327,7 +334,7 @@ function AiEstimatePanel() {
           <li className="font-medium">覚えた金額（estimate_memory。新しい順・最大50件）：{memory.length === 0 ? "なし" : ""}</li>
           {memory.map((m) => (
             <li key={m.title_key} className="break-all">
-              「{m.title_key}」→ {m.kind}・{yen(m.amount)}（{m.source === "user" ? "本人" : "AI"}・{formatDateTime(m.updated_at)}）
+              「{m.title_key}」→ {m.kind}・{yen(m.amount)}（{m.source === "user" ? "本人" : `AI・版 ${m.prompt_version ?? "なし"}`}・{formatDateTime(m.updated_at)}）
             </li>
           ))}
         </ul>

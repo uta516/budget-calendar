@@ -23,7 +23,7 @@ export async function loadMemoryRows(
   for (let i = 0; i < unique.length; i += READ_CHUNK) {
     const { data, error } = await supabase
       .from("estimate_memory")
-      .select("title_key, kind, amount, source, updated_at")
+      .select("title_key, kind, amount, source, updated_at, prompt_version")
       .eq("user_id", userId)
       .in("title_key", unique.slice(i, i + READ_CHUNK));
     if (error) throw new Error(`覚えた金額を読めませんでした：${error.message}`);
@@ -41,7 +41,8 @@ export async function saveMemoryRows(
   if (writes.length === 0) return;
   const now = new Date().toISOString();
   const { error } = await supabase.from("estimate_memory").upsert(
-    writes.map((w) => ({ ...w, user_id: userId, prompt_version: null, updated_at: now })),
+    // 指示の版は AI の記録だけに入れる（本人の記録は null）
+    writes.map((w) => ({ ...w, user_id: userId, prompt_version: w.prompt_version ?? null, updated_at: now })),
     { onConflict: "user_id,title_key" },
   );
   if (error) throw new Error(`金額を覚えられませんでした：${error.message}`);
