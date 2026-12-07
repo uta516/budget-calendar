@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { getHomeSummary } from "@/lib/summary";
 
 type Tab = {
-  href: "/" | "/calendar" | "/budget" | "/settings";
+  href: "/" | "/calendar" | "/record" | "/budget" | "/settings";
   label: string;
   icon: React.ReactNode;
 };
@@ -43,6 +45,17 @@ const tabs: Tab[] = [
     ),
   },
   {
+    href: "/record",
+    label: "記録",
+    icon: (
+      <svg {...iconProps}>
+        {/* えんぴつ */}
+        <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" />
+        <path d="M13.5 8.5l3 3" />
+      </svg>
+    ),
+  },
+  {
     href: "/budget",
     label: "予算",
     icon: (
@@ -72,11 +85,41 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-// 画面の下に固定するタブバー（ホーム・カレンダー・予算・設定）
+/**
+ * 記録し忘れた予定（記録していない過ぎた予定）の件数。読めなければ 0（印を出さないだけ）。
+ * getHomeSummary は重いので、最初に1回と、記録の画面からほかの画面に移ったとき（記録して件数が変わるため）だけ読む
+ */
+function useMissedCount(pathname: string, hidden: boolean): number {
+  const [count, setCount] = useState(0);
+  const prevPath = useRef<string | null>(null);
+
+  useEffect(() => {
+    const prev = prevPath.current;
+    prevPath.current = pathname;
+    if (hidden) return;
+    const leftRecord = prev !== null && prev.startsWith("/record") && !pathname.startsWith("/record");
+    if (prev !== null && !leftRecord) return;
+    let ignore = false;
+    getHomeSummary()
+      .then((home) => {
+        if (!ignore) setCount(home.estimatedSpent.count);
+      })
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+  }, [pathname, hidden]);
+
+  return hidden ? 0 : count;
+}
+
+// 画面の下に固定するタブバー（ホーム・カレンダー・記録・予算・設定）
 export default function TabBar() {
   const pathname = usePathname();
+  const hidden = hiddenPaths.includes(pathname);
+  const missedCount = useMissedCount(pathname, hidden);
 
-  if (hiddenPaths.includes(pathname)) return null;
+  if (hidden) return null;
 
   return (
     <nav
@@ -97,8 +140,18 @@ export default function TabBar() {
                     : "text-zinc-500 hover:text-zinc-700"
                 }`}
               >
-                {tab.icon}
+                <span className="relative">
+                  {tab.icon}
+                  {tab.href === "/record" && missedCount > 0 && (
+                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-bold leading-none text-white">
+                      {missedCount > 99 ? "99+" : missedCount}
+                    </span>
+                  )}
+                </span>
                 <span>{tab.label}</span>
+                {tab.href === "/record" && missedCount > 0 && (
+                  <span className="sr-only">（記録し忘れた予定 {missedCount}件）</span>
+                )}
               </Link>
             </li>
           );

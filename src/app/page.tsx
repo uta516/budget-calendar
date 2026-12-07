@@ -10,7 +10,6 @@ import HomeHeader from "@/components/home/HomeHeader";
 import WeekMoneyCard from "@/components/home/WeekMoneyCard";
 import MonthOutlook from "@/components/home/MonthOutlook";
 import DailyGuideChart from "@/components/home/DailyGuideChart";
-import RecordButton from "@/components/home/RecordButton";
 
 /**
  * 今週（summary.days の月曜〜日曜）に始まる予定を読む。
@@ -78,7 +77,7 @@ export default function Home() {
 
   return (
     <div className="flex flex-1 flex-col bg-zinc-100">
-      <main className="mx-auto w-full max-w-md flex-1 px-4 pb-28 pt-6">
+      <main className="mx-auto w-full max-w-md flex-1 px-4 pb-8 pt-6">
         {error && (
           <p className="rounded-2xl bg-red-50 p-4 text-sm text-red-700" role="alert">
             {error}
@@ -116,8 +115,6 @@ export default function Home() {
           </div>
         )}
       </main>
-
-      <RecordButton />
     </div>
   );
 }
