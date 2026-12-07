@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { autoSyncCalendar, getEvents, type AutoSyncResult, type Event } from "@/lib/supabase";
 import MonthCalendar from "@/components/calendar/MonthCalendar";
 import KindLegend from "@/components/calendar/KindLegend";
@@ -54,7 +55,16 @@ export default function CalendarPage() {
     <div className="flex flex-1 flex-col bg-zinc-100">
       <main className="mx-auto w-full max-w-md flex-1 space-y-4 px-4 pb-8 pt-6">
         <header>
-          <h1 className="text-2xl font-bold">カレンダー</h1>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-2xl font-bold">カレンダー</h1>
+            {/* スクショから読み込む入口（#61。データ担当が追加）。無料版の人も押せて、読み込む画面で「有料版の機能です」と出る */}
+            <Link
+              href="/events/import"
+              className="rounded-full bg-white px-3 py-1.5 text-sm font-bold text-teal-700 shadow-sm hover:bg-teal-50"
+            >
+              📷 スクショから読み込む
+            </Link>
+          </div>
           <div className="mt-1">
             <SyncStatus result={sync} />
           </div>
