@@ -715,7 +715,7 @@ npx supabase migration list --remote                                    # 0012�
 
 ## スクショから予定を読み込む（#61。src/lib/ai/screenshot.ts）
 
-シフト表などのスクショ（画像）から、AI（Gemini）が予定（タイトル・日付・時刻）を読み取ります。**読み取るだけで保存はしません**。候補を画面で確かめて直してから、今の `addEvent` で1件ずつ保存します。
+シフト表・予定の一覧・カレンダーアプリの**月の表示**などのスクショ（画像）から、AI（Gemini）が予定（タイトル・日付・時刻）を読み取ります。**読み取るだけで保存はしません**。候補を画面で確かめて直してから、今の `addEvent` で1件ずつ保存します。
 
 ```ts
 import { getScreenshotStatus, readScheduleScreenshot } from "@/lib/ai/screenshot";
@@ -725,8 +725,9 @@ const status = await getScreenshotStatus();
 if (!status.allowed) setMessage(status.message); // 「有料版の機能です」「1か月に1回までです」など
 
 const { candidates, skipped } = await readScheduleScreenshot(file); // 使えない・失敗・時間切れは Error
-// candidates = [{ title: "カフェ", startsAt: "2026-12-10T10:00:00+09:00", endsAt: "...", kind: "work", estimatedAmount: 0, jobId: 1, source: "job" }]
-// skipped = { noTime: 1, invalid: 0 }  → 「1件は時刻が読めなかったので外しました」
+// candidates = [{ title: "カフェ", startsAt: "2026-12-10T10:00:00+09:00", endsAt: "...", allDay: false, kind: "work", estimatedAmount: 0, jobId: 1, source: "job" }]
+//   時刻なし（月の表示など）：{ title: "ゼミ合宿", startsAt: "2026-12-14T00:00:00+09:00", endsAt: "2026-12-17T00:00:00+09:00", allDay: true, ... }
+// skipped = { invalid: 0 }  → 「〇件は日付などが読み取れなかったので外しました」
 ```
 
 - `"use client"` のコンポーネントから呼ぶ（中で `/api/ai/screenshot` を呼ぶ。AI の鍵はサーバー側だけで使う）
@@ -740,27 +741,34 @@ const { candidates, skipped } = await readScheduleScreenshot(file); // 使えな
 - **送る前に小さくする**（`shrinkScreenshot`）：長い辺を 2000px 以下、JPEG（画質 0.85）に描き直す。本番（Vercel）に送れる大きさ（約4.5MB）を超えないようにするため。iPhone の写真（HEIC）なども、ブラウザで表示できれば JPEG にして送れる。トークン数は画像の大きさでは変わらなかった（架空のシフト表で、元の PNG も小さくした JPEG も画像 1,078 トークン）
 - **時間切れ**：AI の読み取りは **20秒**。そのあとの種類と金額の予想は、今までどおり8秒
 - **読み取った行のチェック**（`src/lib/ai/screenshotResult.ts`。テスト付き）
-  - 開始の時刻が読めない行は外して `skipped.noTime` に数える
-  - タイトルが空・100文字を超える、日付が暦に無い・今日から1年より離れている、時刻の形が違う、同じ予定（タイトル・開始）が2回、50件を超えた分は外して `skipped.invalid` に数える
+  - **開始の時刻が読めない行は外さず、時刻なし（`allDay: true`）の候補にする**（月の表示は時刻が出ないことが多いため）。その日の 0:00 〜 次の日の 0:00 で、アプリの終日の予定と同じ形（Google 同期の終日の予定・`isAllDay`・Google への書き込みと同じ）。終了の時刻だけ読めても使わない
+  - 何日も続く時刻なしの予定（月の表示の横長の帯）は、AI が最後の日（`endDate`）を返し、**1件**の終日の予定にする（最初の日の 0:00 〜 最後の日の次の日の 0:00。月をまたいでもよい）。`endDate` は時刻なしの予定だけで使う
+  - タイトルが空・100文字を超える、日付が暦に無い・今日から1年より離れている、時刻の形が違う、`endDate` が暦に無い・最初の日より前・31日より先、同じ予定（タイトル・開始）が2回、50件を超えた分は外して `skipped.invalid` に数える（`skipped.noTime` は無くした）
   - 終了が読めなければ `endsAt` は null。終了が開始と同じか前なら次の日に終わる（22:00〜5:00 など）。"24:00" は次の日の 0:00
   - 年が書かれていない表は、今日にいちばん近い日付になる年にする（指示に今日の日付を入れている）
 - **種類と金額**（Google 同期の新しい予定と同じ順）：タイトルに登録したバイト先の名前があれば work・0円・そのバイト先（`source: "job"`）→ 覚えた金額 → AI の予想 → キーワード（`estimateEventsWithAi`。AI の予想は `estimate` の回数で数える）。work の予定にはバイト先を付ける
-- AI に何を聞くか（プロンプト）は、今は仮の指示（`src/lib/ai/screenshotPrompt.ts`）。計算担当が `src/lib/ai/prompts.ts` に移して直す
+- AI に何を聞くか（プロンプト）は、今は仮の指示（`src/lib/ai/screenshotPrompt.ts`。版は 2）。計算担当が `src/lib/ai/prompts.ts` に移して直す
+  - 月の表示の決まり：見出しの年と月とマスの日にちで日付を決める、前後の月の薄いマスはその月の日付、同じ週の行・同じ列の日にちで決める、途中で切れた名前は見えているところまで、祝日・行事の名前・六曜・「+2」・色の点だけのものは入れない
+  - 架空の月の表示（2026年12月、予定15件・帯2本・祝日・六曜・「+2」・点あり。923×2000 の JPEG）で3回試して、15件を3回とも正しい日付で読めた。入力 1,791 トークン（画像 1,078）、出力 約600〜830 トークン、1回 約0.3〜0.4円。マスの端で切れた名前は、毎回少し違う読み方になった（画面で直す）
 - 画面（`/events/import`、入口はカレンダー画面の右上の「📷 スクショから読み込む」）はデータ担当が最小限で作った。画面担当があとで自由に作り直してよい
   - 候補 → 入力欄の行・行 → `addEvent` の形は `src/components/import/importRows.ts`（テスト付き）
+  - 時刻なしの行は「時刻なし（終日の予定として保存）」と出し、最後の日を直せる。時刻を入れれば時刻つきの予定になる
+  - **バイトの行で時刻が無いときは「時刻を入れてください」で保存できない**（終日の予定は給料の見込みから外れるため）
+  - 画面の案内：「月の表示でも読めます。時刻も入れたいときは、予定の一覧（リスト）表示のスクショがおすすめ」「『+2』のように隠れている予定は読めません」
 
 `ScreenshotCandidate`（`candidates` の1件）：
 
 | 項目 | 意味 |
 |---|---|
 | `title` | タイトル |
-| `startsAt` / `endsAt` | 日本時間の ISO 形式。`endsAt` は読めなければ null |
+| `startsAt` / `endsAt` | 日本時間の ISO 形式。`endsAt` は読めなければ null。時刻なしは 0:00 〜 最後の日の次の日の 0:00 |
+| `allDay` | 時刻が読めなかった予定（終日の予定として保存する） |
 | `kind` / `estimatedAmount` | 種類と予想金額 |
 | `jobId` | バイト先（種類がバイトのときだけ） |
 | `source` | `"job"`＝バイト先の名前、`"memory"`・`"ai"`・`"keyword"`＝予想の決め方 |
 
 ### 確かめ方
-- http://localhost:3000/dev/data-check の「スクショからの予定の読み取り」で画像を選んで「読み取る（保存しない）」を押す。候補と外した数、使える回数が出る
+- http://localhost:3000/dev/data-check の「スクショからの予定の読み取り」で画像を選んで「読み取る（保存しない）」を押す。候補（時刻なしは「時刻なし（終日〜…）」）と時刻なし・外した数、使える回数が出る
 - 「小さくしないで送る」にチェックすると、元の画像のまま送る（トークン数を比べる用）
 - ターミナルの `[gemini-usage] feature=screenshot` にトークン数、`[ai-screenshot]` に件数と失敗の理由が出る
 

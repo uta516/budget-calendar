@@ -10,6 +10,7 @@ const item = (title: string) => ({
   title,
   startsAt: "2026-12-10T10:00:00+09:00",
   endsAt: "2026-12-10T15:00:00+09:00",
+  allDay: false,
 });
 
 describe("titlesToEstimate・toCandidates（種類・金額・バイト先を付ける）", () => {
