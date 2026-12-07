@@ -243,13 +243,16 @@ function ScreenshotPanel() {
       {result && (
         <>
           <p>
-            候補 {result.candidates.length}件・時刻が読めず外した {result.skipped.noTime}件・形がおかしく外した{" "}
+            候補 {result.candidates.length}件・時刻なし {result.candidates.filter((c) => c.allDay).length}件・形がおかしく外した{" "}
             {result.skipped.invalid}件
           </p>
           <ul>
             {result.candidates.map((c, i) => (
               <li key={i}>
-                {c.startsAt.slice(0, 16).replace("T", " ")}〜{c.endsAt?.slice(11, 16) ?? "?"}　{c.title}（{c.kind}・
+                {c.allDay
+                  ? `${c.startsAt.slice(0, 10)} 時刻なし（終日〜${c.endsAt?.slice(0, 10)} 0:00）`
+                  : `${c.startsAt.slice(0, 16).replace("T", " ")}〜${c.endsAt?.slice(11, 16) ?? "?"}`}
+                　{c.title}（{c.kind}・
                 {yen(c.estimatedAmount)}・{c.source}
                 {c.jobId !== null && `・バイト先 ${c.jobId}`}）
               </li>

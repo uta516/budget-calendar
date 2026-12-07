@@ -11,21 +11,26 @@ export const SCREENSHOT_MAX_ITEMS = 50;
 export const SCREENSHOT_TITLE_MAX_LENGTH = 100;
 /** 今日からこの日数より離れた日付は、読み間違いとして外す */
 export const SCREENSHOT_MAX_DAYS_AWAY = 365;
+/** 何日も続く時刻なしの予定で、最後の日が開始の日から離れてよい日数（これより長いものは読み間違いとして外す） */
+export const SCREENSHOT_MAX_SPAN_DAYS = 31;
 
 /** 読み取った予定（日時は日本時間の ISO 形式） */
 export type ScreenshotItem = {
   title: string;
-  /** "2026-12-10T10:00:00+09:00" */
+  /** "2026-12-10T10:00:00+09:00"。時刻なし（allDay）はその日の 00:00 */
   startsAt: string;
-  /** 終了。読めなければ null。開始より前の時刻なら次の日（22:00〜05:00 など） */
+  /**
+   * 終了。読めなければ null。開始より前の時刻なら次の日（22:00〜05:00 など）。
+   * 時刻なし（allDay）は、最後の日の次の日の 00:00（アプリの終日の予定と同じ形）
+   */
   endsAt: string | null;
+  /** 開始の時刻が読めなかった予定（月の表示など）。終日の予定として保存する */
+  allDay: boolean;
 };
 
 export type ScreenshotParseResult = {
   items: ScreenshotItem[];
   skipped: {
-    /** 開始の時刻が読めなかったので外した数 */
-    noTime: number;
     /** タイトル・日付・時刻の形がおかしい、日付が離れすぎ、同じ予定が2回、件数の上限を超えた、で外した数 */
     invalid: number;
   };
@@ -69,8 +74,10 @@ function blank(value: unknown): boolean {
 
 /**
  * AI の答えを確かめて、保存の候補にする（画面で確かめて直してから addEvent で保存する）。today は日本時間の "YYYY-MM-DD"。
- * - 開始の時刻が読めない行は外して skipped.noTime に数える
- * - タイトルが空・長すぎる、日付が暦に無い・今日から1年より離れている、時刻の形が違う行は外して skipped.invalid に数える
+ * - 開始の時刻が読めない行は外さず、時刻なし（allDay）の候補にする（月の表示など）：
+ *   その日の 00:00 〜 最後の日（endDate。無ければその日）の次の日の 00:00。終了の時刻だけ読めても使わない。endDate は時刻なしの予定だけで使う
+ * - タイトルが空・長すぎる、日付が暦に無い・今日から1年より離れている、時刻の形が違う、
+ *   endDate が暦に無い・開始の日より前・SCREENSHOT_MAX_SPAN_DAYS 日より先の行は外して skipped.invalid に数える
  * - 終了が読めなければ null。終了が開始と同じか前なら、次の日の終了とみなす（夜勤など）。"24:00" は次の日の 00:00
  * - 同じ予定（タイトル・開始）が2回あれば1つにする。最大 SCREENSHOT_MAX_ITEMS 件（超えた分は invalid）
  */
@@ -79,10 +86,21 @@ export function parseScreenshotAnswer(
   today: string,
 ): ScreenshotParseResult {
   const items: ScreenshotItem[] = [];
-  const skipped = { noTime: 0, invalid: 0 };
+  const skipped = { invalid: 0 };
   const seen = new Set<string>();
   const todayValue = dayValue(today);
   const raw = Array.isArray(answer?.items) ? answer.items : [];
+
+  /** 同じ予定（タイトル・開始）の2回目と、件数の上限を超えた分は外す */
+  function push(item: ScreenshotItem) {
+    const key = `${item.title}\u0000${item.startsAt}`;
+    if (seen.has(key) || items.length >= SCREENSHOT_MAX_ITEMS) {
+      skipped.invalid++;
+      return;
+    }
+    seen.add(key);
+    items.push(item);
+  }
 
   for (const item of raw) {
     const title = typeof item?.title === "string" ? item.title.trim() : "";
@@ -99,7 +117,18 @@ export function parseScreenshotAnswer(
       continue;
     }
     if (blank(item.startTime)) {
-      skipped.noTime++;
+      // 時刻なし（月の表示など）：終日の予定にする。何日も続く予定は最後の日まで
+      let lastDate = date;
+      if (!blank(item.endDate)) {
+        const endDate = typeof item.endDate === "string" ? item.endDate.trim() : "";
+        const endDay = dayValue(endDate);
+        if (endDay === null || endDay < day || endDay - day > SCREENSHOT_MAX_SPAN_DAYS * 86_400_000) {
+          skipped.invalid++;
+          continue;
+        }
+        lastDate = endDate;
+      }
+      push({ title, startsAt: iso(date, "00:00"), endsAt: iso(addDays(lastDate, 1), "00:00"), allDay: true });
       continue;
     }
     const start = typeof item.startTime === "string" ? normalizeTime(item.startTime) : null;
@@ -115,14 +144,7 @@ export function parseScreenshotAnswer(
       if (end === "24:00") endsAt = iso(addDays(date, 1), "00:00");
       else endsAt = end <= start ? iso(addDays(date, 1), end) : iso(date, end);
     }
-    const startsAt = iso(date, start);
-    const key = `${title}\u0000${startsAt}`;
-    if (seen.has(key) || items.length >= SCREENSHOT_MAX_ITEMS) {
-      skipped.invalid++;
-      continue;
-    }
-    seen.add(key);
-    items.push({ title, startsAt, endsAt });
+    push({ title, startsAt: iso(date, start), endsAt, allDay: false });
   }
 
   items.sort((a, b) => a.startsAt.localeCompare(b.startsAt));

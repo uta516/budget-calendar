@@ -1,7 +1,7 @@
 import type { Job } from "@/lib/supabase";
 import { EVENT_KINDS, type EventKind } from "@/lib/supabase/eventInput";
 import { KIND_STYLES } from "@/components/calendar/eventKinds";
-import { checkImportRow, type ImportRow } from "./importRows";
+import { checkImportRow, isTimeless, type ImportRow } from "./importRows";
 
 type Props = {
   row: ImportRow;
@@ -16,6 +16,7 @@ const inputClass = "rounded-xl border border-zinc-200 px-2 py-1.5 text-sm disabl
 export default function ImportRowCard({ row, jobs, disabled, onChange }: Props) {
   const problem = row.include ? checkImportRow(row) : null;
   const set = (patch: Partial<ImportRow>) => onChange({ ...row, ...patch });
+  const timeless = isTimeless(row);
 
   return (
     <li className={`space-y-2 rounded-2xl bg-white p-3 shadow-sm ${row.include ? "" : "opacity-50"}`}>
@@ -42,7 +43,11 @@ export default function ImportRowCard({ row, jobs, disabled, onChange }: Props) 
           type="date"
           value={row.date}
           disabled={disabled}
-          onChange={(e) => set({ date: e.target.value })}
+          onChange={(e) => {
+            const date = e.target.value;
+            // 最後の日が始まりの日より前にならないように、いっしょに動かす
+            set({ date, ...(row.endDate < date ? { endDate: date } : {}) });
+          }}
           aria-label="日付"
           className={inputClass}
         />
@@ -64,6 +69,23 @@ export default function ImportRowCard({ row, jobs, disabled, onChange }: Props) 
           className={inputClass}
         />
       </div>
+      {timeless && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-600">
+          <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-bold">時刻なし（終日の予定として保存）</span>
+          <label className="flex items-center gap-1">
+            最後の日
+            <input
+              type="date"
+              value={row.endDate}
+              min={row.date}
+              disabled={disabled}
+              onChange={(e) => set({ endDate: e.target.value })}
+              aria-label="最後の日"
+              className={inputClass}
+            />
+          </label>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1.5">
         <select
           value={row.kind}

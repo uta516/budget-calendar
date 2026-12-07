@@ -104,7 +104,7 @@ export async function readScreenshot(
   });
   const result = parseScreenshotAnswer(answer, today);
   console.log(
-    `[ai-screenshot] 読み取り：${result.items.length}件（時刻が読めず外した ${result.skipped.noTime}件・形がおかしく外した ${result.skipped.invalid}件）`,
+    `[ai-screenshot] 読み取り：${result.items.length}件（時刻なし ${result.items.filter((i) => i.allDay).length}件・形がおかしく外した ${result.skipped.invalid}件）`,
   );
   return result;
 }

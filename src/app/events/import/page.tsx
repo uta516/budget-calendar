@@ -10,9 +10,9 @@ import { getScreenshotStatus, readScheduleScreenshot, type ScreenshotStatus } fr
 import EventFormHeader from "@/components/event/EventFormHeader";
 import { useJobs } from "@/components/event/useJobs";
 import ImportRowCard from "@/components/import/ImportRowCard";
-import { checkImportRow, toImportRows, toNewEvent, type ImportRow } from "@/components/import/importRows";
+import { checkImportRow, isTimeless, toImportRows, toNewEvent, type ImportRow } from "@/components/import/importRows";
 
-type Skipped = { noTime: number; invalid: number };
+type Skipped = { invalid: number };
 
 export default function ImportEventsPage() {
   const router = useRouter();
@@ -82,6 +82,7 @@ export default function ImportEventsPage() {
 
   const selected = rows?.filter((r) => r.include) ?? [];
   const problems = selected.filter((r) => checkImportRow(r) !== null).length;
+  const timelessCount = rows?.filter(isTimeless).length ?? 0;
 
   async function save() {
     if (saving || selected.length === 0) return;
@@ -131,6 +132,10 @@ export default function ImportEventsPage() {
           <p className="text-sm text-zinc-600">
             シフト表や予定表のスクショから、予定を読み取ります。読み取った予定は、確かめて直してから保存します。
           </p>
+          <ul className="list-disc space-y-1 pl-5 text-xs text-zinc-500">
+            <li>月の表示でも読めます。時刻も入れたいときは、予定の一覧（リスト）表示のスクショがおすすめです</li>
+            <li>「+2」のように隠れている予定は読めません。日を開いた表示や一覧の表示で撮ってください</li>
+          </ul>
           {statusError && (
             <p className="rounded-xl bg-red-50 p-2.5 text-sm text-red-700" role="alert">
               {statusError}
@@ -169,9 +174,9 @@ export default function ImportEventsPage() {
           )}
         </section>
 
-        {skipped && skipped.noTime > 0 && (
-          <p className="rounded-2xl bg-orange-50 p-3 text-sm text-orange-800">
-            {skipped.noTime}件は時刻が読めなかったので外しました
+        {timelessCount > 0 && (
+          <p className="rounded-2xl bg-zinc-50 p-3 text-sm text-zinc-700">
+            {timelessCount}件は時刻が無いので、終日の予定として読み取りました。時刻を入れれば、時刻つきの予定になります
           </p>
         )}
         {skipped && skipped.invalid > 0 && (
