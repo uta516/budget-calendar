@@ -10,8 +10,13 @@ import { getPlan } from "@/lib/supabase/settings";
 import { loadMemoryRows, saveMemoryRows } from "@/lib/supabase/estimateMemory";
 import { aiMemoryWrites, applyMemory, titleKey, usableMemory } from "./estimateMemory";
 import { generateJson, GeminiError, hasGeminiKey } from "./gemini";
-// 仮の指示（計算担当が prompts.ts に移したら、ここの import を変える）
-import { buildEstimatePrompt, ESTIMATE_SCHEMA, type EstimateResponse } from "./estimatePrompt";
+// AI への指示は計算担当の prompts.ts（#57）。版（ESTIMATE_PROMPT_VERSION）は覚えた金額にも入れる
+import {
+  buildEstimatePrompt,
+  ESTIMATE_PROMPT_VERSION,
+  ESTIMATE_SCHEMA,
+  type EstimateResponse,
+} from "./prompts";
 import {
   applyAiAnswer,
   keywordEstimate,
@@ -30,6 +35,9 @@ const TRIAL_DAILY_ESTIMATE_LIMIT = 5;
 
 /** ai_usage の種類 */
 const USAGE_KIND = "estimate";
+
+/** 覚えた金額（estimate_memory.prompt_version）に入れる指示の版。版が変わったら、前の AI の記録は使わない */
+const MEMORY_PROMPT_VERSION = String(ESTIMATE_PROMPT_VERSION);
 
 export type EstimateOptions = {
   /** お試し（匿名ログイン）の人か（回数の上限を変える） */
@@ -65,11 +73,11 @@ export async function estimateEventsWithAi(
 
   // 1. 覚えた記録
   let memoryLoaded = false;
-  let memory = usableMemory([], { includeAi: false, now: new Date() });
+  let memory = usableMemory([], { includeAi: false, now: new Date(), promptVersion: MEMORY_PROMPT_VERSION });
   try {
     const keys = titles.map(titleKey).filter((k): k is string => k !== null);
     const rows = keys.length > 0 ? await loadMemoryRows(supabase, userId, keys) : [];
-    memory = usableMemory(rows, { includeAi: paid, now: new Date() });
+    memory = usableMemory(rows, { includeAi: paid, now: new Date(), promptVersion: MEMORY_PROMPT_VERSION });
     memoryLoaded = true;
   } catch (e) {
     console.error("[estimate-memory] 覚えた金額を読めませんでした。覚えていないものとして予想します:", (e as Error).message);
@@ -163,7 +171,7 @@ async function askAi(
     );
     if (remember) {
       // 覚えていないタイトルだけを聞いているので、本人の記録（期限なし）を上書きすることはない
-      await saveMemoryRows(supabase, userId, aiMemoryWrites(asked, estimates)).catch((e: Error) =>
+      await saveMemoryRows(supabase, userId, aiMemoryWrites(asked, estimates, MEMORY_PROMPT_VERSION)).catch((e: Error) =>
         console.error("[estimate-memory] AI の予想を覚えられませんでした:", e.message),
       );
     }

@@ -4,12 +4,6 @@ import {
   buildEstimatePrompt,
   type EstimateResponse,
 } from "./prompts";
-import {
-  ESTIMATE_SCHEMA as LEGACY_ESTIMATE_SCHEMA,
-  ESTIMATE_PROMPT_VERSION as LEGACY_ESTIMATE_PROMPT_VERSION,
-  buildEstimatePrompt as legacyBuildEstimatePrompt,
-  type EstimateResponse as LegacyEstimateResponse,
-} from "./estimatePrompt";
 
 import { describe, expect, it } from "vitest";
 import type { HomeSummary } from "../summary";
@@ -441,12 +435,8 @@ describe("予定金額予想のプロンプト", () => {
     expect(toAdviceInput(homeSummary())).not.toHaveProperty("ESTIMATE_PROMPT_VERSION");
   });
 
-  it("古い場所からも同じ関数・スキーマ・版番号と未検証の応答型を使える", () => {
-    const answer: LegacyEstimateResponse = { items: [{ index: "未検証", kind: null, amount: "未検証" }] };
-    const current: EstimateResponse = answer;
-    expect(current).toBe(answer);
-    expect(legacyBuildEstimatePrompt).toBe(buildEstimatePrompt);
-    expect(LEGACY_ESTIMATE_SCHEMA).toBe(ESTIMATE_SCHEMA);
-    expect(LEGACY_ESTIMATE_PROMPT_VERSION).toBe(ESTIMATE_PROMPT_VERSION);
+  it("応答型は未検証の値を受け取れる", () => {
+    const answer: EstimateResponse = { items: [{ index: "未検証", kind: null, amount: "未検証" }] };
+    expect(answer.items).toHaveLength(1);
   });
 });

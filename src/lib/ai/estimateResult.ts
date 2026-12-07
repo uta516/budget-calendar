@@ -1,10 +1,10 @@
 // AI の予想（#57）の答えを確かめる・まとめる（DB にも AI にも触らない。テストしやすいように分けてある。データ・連携の担当）
-// AI に何を聞くか（estimatePrompt.ts）とは分けて置く。指示を変えても、ここでの確かめは外れない
+// AI に何を聞くか（計算担当の prompts.ts）とは分けて置く。指示を変えても、ここでの確かめは外れない
 // vitest から読めるように、"@/" を使わずに書く
 
 import { estimateEvent } from "../budget";
 import { EVENT_KINDS, type EventKind } from "../supabase/eventInput";
-import type { EstimateResponse } from "./estimatePrompt";
+import type { EstimateResponse } from "./prompts";
 
 /** AI の金額の上限（円）。これを超えた答えは使わず、キーワードの予想に戻す */
 export const AI_ESTIMATE_MAX_AMOUNT = 100_000;
