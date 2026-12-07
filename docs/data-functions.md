@@ -712,6 +712,57 @@ npx supabase migration list --remote                                    # 0012�
 - 次に migration を足す人は、先にこの記録をしてから `db push` する
 - 型ファイル（`src/types/database.ts`）は、入口を通らない管理用の API（`npx supabase gen types typescript --remote`）で作り直し済み
 
+## スクショから予定を読み込む（#61。src/lib/ai/screenshot.ts）
+
+シフト表などのスクショ（画像）から、AI（Gemini）が予定（タイトル・日付・時刻）を読み取ります。**読み取るだけで保存はしません**。候補を画面で確かめて直してから、今の `addEvent` で1件ずつ保存します。
+
+```ts
+import { getScreenshotStatus, readScheduleScreenshot } from "@/lib/ai/screenshot";
+
+const status = await getScreenshotStatus();
+// { allowed: true, remaining: 1, limit: 1, period: "month", reason: null, message: null }
+if (!status.allowed) setMessage(status.message); // 「有料版の機能です」「1か月に1回までです」など
+
+const { candidates, skipped } = await readScheduleScreenshot(file); // 使えない・失敗・時間切れは Error
+// candidates = [{ title: "カフェ", startsAt: "2026-12-10T10:00:00+09:00", endsAt: "...", kind: "work", estimatedAmount: 0, jobId: 1, source: "job" }]
+// skipped = { noTime: 1, invalid: 0 }  → 「1件は時刻が読めなかったので外しました」
+```
+
+- `"use client"` のコンポーネントから呼ぶ（中で `/api/ai/screenshot` を呼ぶ。AI の鍵はサーバー側だけで使う）
+- **使える人と回数**（`ai_usage` の `kind` が `"screenshot"` の行で数える。テーブルは 0012 のまま）
+  - 有料版：1か月（日本時間）に1回
+  - お試しの人：全部で1回
+  - 無料版：使えない（API が 403。画面では入口を出し、押すと「有料版の機能です」）
+  - **読み取れたら、予定が0件でも1回と数える**。AI の失敗・時間切れ・鍵が無いときは数えない（`estimate` は失敗した回も数えるので、決まりが違う）
+  - 数える前に同時に2回送られると、2回とも通ることがある（1回の小さな上限なので許している）
+- **画像**：PNG・JPEG、1枚、4MB まで（中身の先頭のバイトで確かめる）。**保存せず、ログにも中身を出さない**（ログはトークン数の `[gemini-usage] feature=screenshot` と件数の `[ai-screenshot]` だけ）
+- **送る前に小さくする**（`shrinkScreenshot`）：長い辺を 2000px 以下、JPEG（画質 0.85）に描き直す。本番（Vercel）に送れる大きさ（約4.5MB）を超えないようにするため。iPhone の写真（HEIC）なども、ブラウザで表示できれば JPEG にして送れる。トークン数は画像の大きさでは変わらなかった（架空のシフト表で、元の PNG も小さくした JPEG も画像 1,078 トークン）
+- **時間切れ**：AI の読み取りは **20秒**。そのあとの種類と金額の予想は、今までどおり8秒
+- **読み取った行のチェック**（`src/lib/ai/screenshotResult.ts`。テスト付き）
+  - 開始の時刻が読めない行は外して `skipped.noTime` に数える
+  - タイトルが空・100文字を超える、日付が暦に無い・今日から1年より離れている、時刻の形が違う、同じ予定（タイトル・開始）が2回、50件を超えた分は外して `skipped.invalid` に数える
+  - 終了が読めなければ `endsAt` は null。終了が開始と同じか前なら次の日に終わる（22:00〜5:00 など）。"24:00" は次の日の 0:00
+  - 年が書かれていない表は、今日にいちばん近い日付になる年にする（指示に今日の日付を入れている）
+- **種類と金額**（Google 同期の新しい予定と同じ順）：タイトルに登録したバイト先の名前があれば work・0円・そのバイト先（`source: "job"`）→ 覚えた金額 → AI の予想 → キーワード（`estimateEventsWithAi`。AI の予想は `estimate` の回数で数える）。work の予定にはバイト先を付ける
+- AI に何を聞くか（プロンプト）は、今は仮の指示（`src/lib/ai/screenshotPrompt.ts`）。計算担当が `src/lib/ai/prompts.ts` に移して直す
+- 画面（`/events/import`、入口はカレンダー画面の右上の「📷 スクショから読み込む」）はデータ担当が最小限で作った。画面担当があとで自由に作り直してよい
+  - 候補 → 入力欄の行・行 → `addEvent` の形は `src/components/import/importRows.ts`（テスト付き）
+
+`ScreenshotCandidate`（`candidates` の1件）：
+
+| 項目 | 意味 |
+|---|---|
+| `title` | タイトル |
+| `startsAt` / `endsAt` | 日本時間の ISO 形式。`endsAt` は読めなければ null |
+| `kind` / `estimatedAmount` | 種類と予想金額 |
+| `jobId` | バイト先（種類がバイトのときだけ） |
+| `source` | `"job"`＝バイト先の名前、`"memory"`・`"ai"`・`"keyword"`＝予想の決め方 |
+
+### 確かめ方
+- http://localhost:3000/dev/data-check の「スクショからの予定の読み取り」で画像を選んで「読み取る（保存しない）」を押す。候補と外した数、使える回数が出る
+- 「小さくしないで送る」にチェックすると、元の画像のまま送る（トークン数を比べる用）
+- ターミナルの `[gemini-usage] feature=screenshot` にトークン数、`[ai-screenshot]` に件数と失敗の理由が出る
+
 ## お試しモード（#60。src/lib/supabase/trial.ts）
 
 ログインせずに、見本データでアプリを使ってみるためのモードです（Supabase の匿名ログイン）。

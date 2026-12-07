@@ -77,6 +77,13 @@ import { getShiftIncome, type ShiftIncomeSummary } from "@/lib/supabase";
 import { createClient } from "@/lib/supabase/client";
 import { toJstDate } from "@/lib/supabase/month";
 import { estimateEventWithAi, type EventEstimateResult } from "@/lib/ai/estimate";
+import {
+  getScreenshotStatus,
+  readScheduleScreenshot,
+  shrinkScreenshot,
+  type ScreenshotImportResponse,
+  type ScreenshotStatus,
+} from "@/lib/ai/screenshot";
 
 const ADVICE_REASON: Record<string, string> = {
   "free-plan": "無料版なので AI を呼ばない",
@@ -157,6 +164,94 @@ async function readEstimateMemory(): Promise<MemoryView[]> {
     .limit(50);
   if (error) throw new Error(`覚えた金額を読めませんでした：${error.message}`);
   return data;
+}
+
+/**
+ * スクショからの予定の読み取り（#61。readScheduleScreenshot ＝ /api/ai/screenshot）。
+ * 予定は保存しない（読み取った候補をそのまま見るだけ）。読み取れたら回数が1つ減る（失敗・時間切れは減らない）。
+ * 「小さくしないで送る」は、トークン数を比べる用（PNG・JPEG・4MB まで）
+ */
+function ScreenshotPanel() {
+  const [file, setFile] = useState<File | null>(null);
+  const [shrink, setShrink] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<ScreenshotStatus | null>(null);
+  const [result, setResult] = useState<ScreenshotImportResponse | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function run(read: boolean) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (read && file) {
+        const started = Date.now();
+        const image = shrink ? await shrinkScreenshot(file) : file;
+        setSent(`送った画像：${Math.round(image.size / 1024)}KB（元 ${Math.round(file.size / 1024)}KB）`);
+        setResult(await readScheduleScreenshot(image, { shrink: false }));
+        setMessage(`✅ ${((Date.now() - started) / 1000).toFixed(1)}秒`);
+      }
+      setStatus(await getScreenshotStatus());
+    } catch (e) {
+      setMessage(`❌ ${e instanceof Error ? e.message : String(e)}`);
+      setStatus(await getScreenshotStatus().catch(() => null));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2 text-sm">
+      <h2 className="text-lg font-semibold">スクショからの予定の読み取り（#61）</h2>
+      <p className="text-zinc-600 dark:text-zinc-400">
+        予定は保存しません。読み取れたら回数が1つ減ります（有料版は1か月1回、お試しは1回。失敗・時間切れは減りません）。
+        サーバーのログに [gemini-usage] feature=screenshot でトークン数が出ます。
+      </p>
+      <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={!shrink} onChange={(e) => setShrink(!e.target.checked)} />
+        小さくしないで送る（トークン数を比べる用。PNG・JPEG・4MB まで）
+      </label>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => run(true)}
+          disabled={busy || !file}
+          className="rounded bg-teal-700 px-3 py-1.5 font-bold text-white disabled:opacity-50"
+        >
+          {busy ? "読み取り中…" : "読み取る（保存しない）"}
+        </button>
+        <button type="button" onClick={() => run(false)} disabled={busy} className="rounded border px-3 py-1.5">
+          使える回数を読む
+        </button>
+      </div>
+      {message && <p>{message}</p>}
+      {sent && <p className="text-zinc-500">{sent}</p>}
+      {status && (
+        <p>
+          使えるか：{status.allowed ? "✅" : "❌"}・あと {status.remaining}/{status.limit}回（
+          {status.period ?? "無料版"}）{status.message && `・${status.message}`}
+        </p>
+      )}
+      {result && (
+        <>
+          <p>
+            候補 {result.candidates.length}件・時刻が読めず外した {result.skipped.noTime}件・形がおかしく外した{" "}
+            {result.skipped.invalid}件
+          </p>
+          <ul>
+            {result.candidates.map((c, i) => (
+              <li key={i}>
+                {c.startsAt.slice(0, 16).replace("T", " ")}〜{c.endsAt?.slice(11, 16) ?? "?"}　{c.title}（{c.kind}・
+                {yen(c.estimatedAmount)}・{c.source}
+                {c.jobId !== null && `・バイト先 ${c.jobId}`}）
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
 }
 
 /**
@@ -1530,6 +1625,10 @@ export default function DataCheck() {
       <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
 
       <AiEstimatePanel />
+
+      <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
+
+      <ScreenshotPanel />
 
       <hr className="my-4 border-black/[.08] dark:border-white/[.145]" />
 

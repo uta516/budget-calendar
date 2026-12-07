@@ -12,7 +12,7 @@ const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export type GeminiErrorKind =
   | "no-key" // GEMINI_API_KEY が無い
-  | "timeout" // 10秒を超えた
+  | "timeout" // 制限時間（ふつうは10秒）を超えた
   | "http" // Gemini がエラーを返した（回数の上限・鍵の誤りなど）
   | "blocked" // 安全フィルターなどで答えが出なかった
   | "empty" // 答えが空だった
@@ -43,6 +43,18 @@ export type GeminiOptions = {
   feature?: string;
   /** ログに一緒に出す件数など（答えの中身や個人の情報は入れない。例：{ titles: 20 }） */
   usageNote?: Record<string, number>;
+  /**
+   * 一緒に送る画像（#61 のスクショの取り込み）。data は base64。
+   * 画像はこの呼び出しで送るだけで、保存もログへの出力もしない
+   */
+  images?: GeminiImage[];
+};
+
+/** Gemini に送る画像（inlineData） */
+export type GeminiImage = {
+  mimeType: "image/png" | "image/jpeg";
+  /** base64 */
+  data: string;
 };
 
 /** Gemini の答えに入っているトークン数（usageMetadata） */
@@ -96,7 +108,18 @@ async function callGemini(
   }
 
   const body = {
-    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    contents: [
+      {
+        role: "user",
+        parts: [
+          // 画像を先に置き、そのあとに指示の文を置く
+          ...(options.images ?? []).map((image) => ({
+            inlineData: { mimeType: image.mimeType, data: image.data },
+          })),
+          { text: prompt },
+        ],
+      },
+    ],
     ...(options.system
       ? { systemInstruction: { parts: [{ text: options.system }] } }
       : {}),
