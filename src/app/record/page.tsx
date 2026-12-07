@@ -15,7 +15,8 @@ import MissedBanner from "@/components/record/MissedBanner";
 import { pickableEvents, prevMonth, type PickableEvent } from "@/components/record/pickableEvents";
 import { getBudgetSummary, getHomeSummary, type BudgetSummary, type HomeSummary } from "@/lib/summary";
 import RecordHeader from "@/components/record/RecordHeader";
-import AmountDisplay, { type LeftPreview } from "@/components/record/AmountDisplay";
+import AmountDisplay from "@/components/record/AmountDisplay";
+import { buildLeftPreviews } from "@/components/record/leftPreview";
 import CategoryPicker from "@/components/record/CategoryPicker";
 import NumberPad from "@/components/record/NumberPad";
 import DateMemoFields from "@/components/record/DateMemoFields";
@@ -140,15 +141,8 @@ export default function RecordPage() {
     setDigits((current) => current.slice(0, -1));
   }
 
-  // 選んだ日が今月・今週のときだけ、残りの変化を出す
-  const previews: LeftPreview[] = [];
-  const category = budget?.categories.find((c) => c.id === categoryId);
-  if (category && date.startsWith(budget!.month)) {
-    previews.push({ label: `${category.name}の今月の残り`, before: category.left });
-  }
-  if (home && home.days.some((d) => d.date === date && d.inMonth)) {
-    previews.push({ label: "今週あと使えるお金", before: home.weekLeft });
-  }
+  // 残りの変化。選んだ予定の予想金額がすでに残りから引かれていれば、記録すると外れる分も入れる（#98）
+  const previews = buildLeftPreviews({ budget, home, categoryId, date, eventId });
 
   async function save() {
     if (saving) return;
