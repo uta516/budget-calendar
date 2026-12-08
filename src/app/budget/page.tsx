@@ -7,6 +7,7 @@ import GoalCard from "@/components/budget/GoalCard";
 import MonthStats from "@/components/budget/MonthStats";
 import CategoryList from "@/components/budget/CategoryList";
 import IncomeBreakdown from "@/components/budget/IncomeBreakdown";
+import EstimatedSpentNotice from "@/components/EstimatedSpentNotice";
 
 export default function BudgetPage() {
   const [summary, setSummary] = useState<BudgetSummary | null>(null);
@@ -66,6 +67,8 @@ export default function BudgetPage() {
                 incomeTotal={summary.incomeTotal}
               />
             )}
+            {/* 記録していない過ぎた予定を、予想金額で使った分に数えていることを見せる（#94） */}
+            <EstimatedSpentNotice spent={summary.estimatedSpent} />
             <CategoryList summary={summary} />
           </>
         )}

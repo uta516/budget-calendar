@@ -7,6 +7,7 @@ import { jstDate } from "@/components/calendar/dates";
 import { getAdvice, type AdviceResult } from "@/lib/ai/advice";
 import AdviceCard from "@/components/home/AdviceCard";
 import HomeHeader from "@/components/home/HomeHeader";
+import EstimatedSpentNotice from "@/components/EstimatedSpentNotice";
 import WeekMoneyCard from "@/components/home/WeekMoneyCard";
 import MonthOutlook from "@/components/home/MonthOutlook";
 import DailyGuideChart from "@/components/home/DailyGuideChart";
@@ -104,6 +105,8 @@ export default function Home() {
               weekStart={home.days[0].date}
               weekEnd={home.days[home.days.length - 1].date}
             />
+            {/* 記録していない過ぎた予定を、予想金額で使った分に数えていることを見せる（#94） */}
+            <EstimatedSpentNotice spent={home.estimatedSpent} showWeek />
             <AdviceCard result={advice} />
             <MonthOutlook
               monthLeft={home.monthLeft}

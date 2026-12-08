@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PlannedEvent } from "@/lib/summary";
 import BudgetBar from "./BudgetBar";
 import { CategoryIcon } from "./BudgetIcons";
@@ -8,6 +9,8 @@ type Props = {
   /** 月の予算。カテゴリなしの行は null */
   budget: number | null;
   spent: number;
+  /** spent のうち、記録していない過ぎた予定を予想金額で数えた分（#94）。カテゴリなしの行は省略 */
+  estimated?: number;
   planned: number;
   plannedEvents: PlannedEvent[];
   /** 残り（予算 − 使った額 − 予定の額）。カテゴリなしの行は null */
@@ -15,7 +18,7 @@ type Props = {
 };
 
 // カテゴリ1つ分（アイコン・名前・残り・バー・バーの色ごとの金額）
-export default function CategoryRow({ name, budget, spent, planned, plannedEvents, left }: Props) {
+export default function CategoryRow({ name, budget, spent, estimated = 0, planned, plannedEvents, left }: Props) {
   const over = left !== null && left < 0;
 
   return (
@@ -44,7 +47,9 @@ export default function CategoryRow({ name, budget, spent, planned, plannedEvent
 
       {/* バーの色と同じ印をつけて、どの色がいくらかを並べる */}
       <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-600">
-        <Legend swatch={over ? "bg-red-600" : "bg-teal-700"} label="使った" amount={spent} />
+        <Legend swatch={over ? "bg-red-600" : "bg-teal-700"} label="使った" amount={spent}>
+          {estimated > 0 && <span className="text-zinc-400">（うち予想 {yen(estimated)}円）</span>}
+        </Legend>
         {planned > 0 && (
           <Legend swatch={over ? "bg-red-300" : "bg-teal-300"} label="予定" amount={planned} />
         )}
@@ -64,11 +69,23 @@ export default function CategoryRow({ name, budget, spent, planned, plannedEvent
   );
 }
 
-function Legend({ swatch, label, amount }: { swatch: string; label: string; amount: number }) {
+function Legend({
+  swatch,
+  label,
+  amount,
+  children,
+}: {
+  swatch: string;
+  label: string;
+  amount: number;
+  /** 金額のうしろに足す説明 */
+  children?: ReactNode;
+}) {
   return (
     <li className="flex items-center gap-1">
       <span className={`h-2.5 w-2.5 rounded-sm ${swatch}`} aria-hidden />
       {label} <span className="font-bold text-zinc-800">{yen(amount)}円</span>
+      {children}
     </li>
   );
 }

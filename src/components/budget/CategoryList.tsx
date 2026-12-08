@@ -39,6 +39,7 @@ export default function CategoryList({ summary }: Props) {
               name={c.name}
               budget={c.budget}
               spent={c.spent}
+              estimated={c.estimated}
               planned={c.planned}
               plannedEvents={c.plannedEvents}
               left={c.left}
