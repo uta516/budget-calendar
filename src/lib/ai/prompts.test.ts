@@ -1,4 +1,19 @@
 import {
+  SCREENSHOT_PROMPT_VERSION,
+  SCREENSHOT_SYSTEM,
+  SCREENSHOT_SCHEMA,
+  buildScreenshotPrompt,
+  type ScreenshotResponse,
+} from "./prompts";
+import {
+  SCREENSHOT_PROMPT_VERSION as LEGACY_SCREENSHOT_PROMPT_VERSION,
+  SCREENSHOT_SYSTEM as LEGACY_SCREENSHOT_SYSTEM,
+  SCREENSHOT_SCHEMA as LEGACY_SCREENSHOT_SCHEMA,
+  buildScreenshotPrompt as legacyBuildScreenshotPrompt,
+  type ScreenshotResponse as LegacyScreenshotResponse,
+} from "./screenshotPrompt";
+
+import {
   ESTIMATE_SCHEMA,
   ESTIMATE_PROMPT_VERSION,
   buildEstimatePrompt,
@@ -438,5 +453,115 @@ describe("予定金額予想のプロンプト", () => {
   it("応答型は未検証の値を受け取れる", () => {
     const answer: EstimateResponse = { items: [{ index: "未検証", kind: null, amount: "未検証" }] };
     expect(answer.items).toHaveLength(1);
+  });
+});
+
+describe("スクショ読み取りのプロンプト", () => {
+  it("引数の日付を使う文字列で、同じ入力から同じ指示を返す", () => {
+    const prompt = buildScreenshotPrompt("2026-12-08");
+    expect(typeof prompt).toBe("string");
+    expect(prompt).toContain("今日（2026-12-08）");
+    expect(prompt).toContain("にいちばん近い日付になる年");
+    expect(buildScreenshotPrompt("2026-12-08")).toBe(prompt);
+    expect(buildScreenshotPrompt("2027-01-01")).toContain("今日（2027-01-01）");
+  });
+
+  it("シフト表・一覧・月表示を読み、見出しと同じ週・列で日付を決める", () => {
+    const prompt = buildScreenshotPrompt("2026-12-08");
+    expect(prompt).toContain("アルバイトのシフト表・予定表");
+    expect(prompt).toContain("予定の一覧（リスト）");
+    expect(prompt).toContain("見出しの年と月");
+    expect(prompt).toContain("前の月・次の月の日（薄い色のマス）");
+    expect(prompt).toContain("その予定と同じ週の行で、同じ列");
+    expect(prompt).toContain("下の週の日にちと取り違えない");
+  });
+
+  it("切れたタイトルを見える範囲に限定し、続きを補完しない", () => {
+    const prompt = buildScreenshotPrompt("2026-12-08");
+    expect(prompt).toContain("見えている文字までをそのまま入れる");
+    expect(prompt).toContain("続きを想像して足さない");
+    expect(prompt).toContain("title に人の名前は入れない");
+  });
+
+  it("画像にない時刻を想像せずnullにし、24時間表記で返す", () => {
+    const prompt = buildScreenshotPrompt("2026-12-08");
+    expect(prompt).toContain("24時間の HH:MM");
+    expect(prompt).toContain("画像に時刻が書かれていなければ null");
+    expect(prompt).toContain("時刻を想像して入れない");
+    expect(prompt).toContain("名前だけなら startTime・endTime は null");
+  });
+
+  it("帯を最後の日を含むendDate付きの1件にし、日ごとに分けない", () => {
+    const prompt = buildScreenshotPrompt("2026-12-08");
+    expect(prompt).toContain("最後の日を YYYY-MM-DD");
+    expect(prompt).toContain("1件だけ入れ、日ごとに分けない");
+    expect(prompt).toContain("帯の左はしの列が最初の日、右はしの列が最後の日");
+    expect(prompt).toContain("それ以外は null");
+  });
+
+  it("祝日・六曜・隠れた予定・点を除外し、重複と件数を制限する", () => {
+    const prompt = buildScreenshotPrompt("2026-12-08");
+    expect(prompt).toContain("祝日・行事の名前");
+    expect(prompt).toContain("六曜（大安など）、曜日、週の番号も入れない");
+    expect(prompt).toContain("「+2」「他3件」");
+    expect(prompt).toContain("色の点や印だけで名前が無いものは入れない");
+    expect(prompt).toContain("同じ予定を2回入れない");
+    expect(prompt).toContain("最大50件まで");
+  });
+
+  it("スキーマの構造・説明・必須項目・nullableを維持する", () => {
+    expect(SCREENSHOT_SCHEMA).toEqual({
+      type: "OBJECT",
+      properties: {
+        items: {
+          type: "ARRAY",
+          description: "画像から読み取った予定。読み取れなければ空の配列",
+          items: {
+            type: "OBJECT",
+            properties: {
+              title: { type: "STRING", description: "予定の名前（シフト表なら、お店やバイト先の名前）" },
+              date: { type: "STRING", description: "日付 YYYY-MM-DD（何日も続く予定は最初の日）" },
+              startTime: { type: "STRING", nullable: true, description: "開始 HH:MM（24時間）。書かれていなければ null" },
+              endTime: { type: "STRING", nullable: true, description: "終了 HH:MM（24時間）。書かれていなければ null" },
+              endDate: {
+                type: "STRING", nullable: true,
+                description: "時刻の無い予定が何日も続くときの最後の日 YYYY-MM-DD。1日だけの予定・時刻のある予定は null",
+              },
+            },
+            required: ["title", "date", "startTime", "endTime", "endDate"],
+          },
+        },
+      },
+      required: ["items"],
+    });
+  });
+
+  it("スクショ版2・ホーム版2・金額予想版1を維持する", () => {
+    expect(SCREENSHOT_PROMPT_VERSION).toBe(2);
+    expect(PROMPT_VERSION).toBe(2);
+    expect(ESTIMATE_PROMPT_VERSION).toBe(1);
+  });
+
+  it("新旧の場所から未検証の応答型をimportできる", () => {
+    const response: LegacyScreenshotResponse = {
+      items: [{ title: 123, date: null, startTime: {}, endTime: false, endDate: ["未検証"] }],
+    };
+    const current: ScreenshotResponse = response;
+    const legacy: LegacyScreenshotResponse = current;
+    expect(legacy).toBe(response);
+    expect(current.items).toHaveLength(1);
+  });
+
+  it("古い場所からも同じ関数・定数・スキーマを参照できる", () => {
+    expect(legacyBuildScreenshotPrompt).toBe(buildScreenshotPrompt);
+    expect(LEGACY_SCREENSHOT_SYSTEM).toBe(SCREENSHOT_SYSTEM);
+    expect(LEGACY_SCREENSHOT_SCHEMA).toBe(SCREENSHOT_SCHEMA);
+    expect(LEGACY_SCREENSHOT_PROMPT_VERSION).toBe(SCREENSHOT_PROMPT_VERSION);
+  });
+
+  it("画像にない内容を足さず、判読不能を空とする役割を維持する", () => {
+    expect(SCREENSHOT_SYSTEM).toContain("シフト表・予定表・カレンダーアプリ");
+    expect(SCREENSHOT_SYSTEM).toContain("画像に書かれていないことは足さず");
+    expect(SCREENSHOT_SYSTEM).toContain("読めないところは空");
   });
 });
