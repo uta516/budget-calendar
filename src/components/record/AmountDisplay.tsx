@@ -1,18 +1,12 @@
 import { yen } from "./format";
-
-/** 入れた額を引くと、残りがどうなるか */
-export type LeftPreview = {
-  label: string;
-  /** 今の残り */
-  before: number;
-};
+import { leftAfter, type LeftPreview } from "./leftPreview";
 
 type Props = {
   amount: number;
   previews: LeftPreview[];
 };
 
-// 入力中の金額と、引いたあとの残り
+// 入力中の金額と、記録したあとの残り
 export default function AmountDisplay({ amount, previews }: Props) {
   return (
     <section className="rounded-3xl bg-white p-5 shadow-sm">
@@ -26,7 +20,7 @@ export default function AmountDisplay({ amount, previews }: Props) {
       {previews.length > 0 && (
         <dl className="mt-4 space-y-1.5 border-t border-zinc-100 pt-3 text-xs">
           {previews.map((p) => {
-            const after = p.before - amount;
+            const after = leftAfter(p, amount);
             return (
               <div key={p.label} className="flex justify-between gap-2">
                 <dt className="text-zinc-500">{p.label}</dt>
