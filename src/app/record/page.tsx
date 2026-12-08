@@ -41,7 +41,6 @@ export default function RecordPage() {
   const fromMissed = params.get("from") === "missed";
 
   const [events, setEvents] = useState<PickableEvent[] | null>(null);
-  const [missedCount, setMissedCount] = useState(0);
   const [eventId, setEventId] = useState<number | null>(null);
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -81,7 +80,6 @@ export default function RecordPage() {
         if (ignore) return;
         const missed = [...thisMissed, ...lastMissed];
         setEvents(pickableEvents([...thisEvents, ...lastEvents], missed, today));
-        setMissedCount(missed.length);
       })
       // 予定が読めなくても支出は記録できるので、選ぶ欄を空にするだけ
       .catch(() => !ignore && setEvents([]));
@@ -172,7 +170,8 @@ export default function RecordPage() {
       <main className="mx-auto w-full max-w-md flex-1 space-y-4 px-4 pb-8 pt-5">
         <RecordHeader date={date} />
 
-        <MissedBanner count={missedCount} />
+        {/* 件数は、まとめの「記録していない過ぎた予定」（タブの印と同じ数。#96） */}
+        <MissedBanner count={home?.estimatedSpent.count ?? 0} />
         <AmountDisplay amount={amount} previews={previews} />
 
         {loadError ? (
