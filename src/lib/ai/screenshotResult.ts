@@ -1,9 +1,9 @@
 // スクショから読み取った予定（#61）の答えを確かめる（DB にも AI にも触らない。データ・連携の担当）
-// AI に何を聞くか（screenshotPrompt.ts）とは分けて置く
+// AI に何を聞くか（計算担当の prompts.ts）とは分けて置く
 // vitest から読めるように、"@/" を使わずに書く
 
 import type { EventKind } from "../supabase/eventInput";
-import type { ScreenshotResponse } from "./screenshotPrompt";
+import type { ScreenshotResponse } from "./prompts";
 
 /** 1回で返す予定の数の上限 */
 export const SCREENSHOT_MAX_ITEMS = 50;

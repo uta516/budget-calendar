@@ -747,7 +747,7 @@ const { candidates, skipped } = await readScheduleScreenshot(file); // 使えな
   - 終了が読めなければ `endsAt` は null。終了が開始と同じか前なら次の日に終わる（22:00〜5:00 など）。"24:00" は次の日の 0:00
   - 年が書かれていない表は、今日にいちばん近い日付になる年にする（指示に今日の日付を入れている）
 - **種類と金額**（Google 同期の新しい予定と同じ順）：タイトルに登録したバイト先の名前があれば work・0円・そのバイト先（`source: "job"`）→ 覚えた金額 → AI の予想 → キーワード（`estimateEventsWithAi`。AI の予想は `estimate` の回数で数える）。work の予定にはバイト先を付ける
-- AI に何を聞くか（プロンプト）は、今は仮の指示（`src/lib/ai/screenshotPrompt.ts`。版は 2）。計算担当が `src/lib/ai/prompts.ts` に移して直す
+- AI に何を聞くか（プロンプト）は計算担当の `src/lib/ai/prompts.ts`（`buildScreenshotPrompt`・`SCREENSHOT_SCHEMA`・`SCREENSHOT_SYSTEM`・`SCREENSHOT_PROMPT_VERSION`。版は 2）。仮の `screenshotPrompt.ts` は消した（#61）
   - 月の表示の決まり：見出しの年と月とマスの日にちで日付を決める、前後の月の薄いマスはその月の日付、同じ週の行・同じ列の日にちで決める、途中で切れた名前は見えているところまで、祝日・行事の名前・六曜・「+2」・色の点だけのものは入れない
   - 架空の月の表示（2026年12月、予定15件・帯2本・祝日・六曜・「+2」・点あり。923×2000 の JPEG）で3回試して、15件を3回とも正しい日付で読めた。入力 1,791 トークン（画像 1,078）、出力 約600〜830 トークン、1回 約0.3〜0.4円。マスの端で切れた名前は、毎回少し違う読み方になった（画面で直す）
 - 画面（`/events/import`、入口はカレンダー画面の右上の「📷 スクショから読み込む」）はデータ担当が最小限で作った。画面担当があとで自由に作り直してよい
@@ -806,31 +806,61 @@ import { startTrial, getTrialStatus, endTrial } from "@/lib/supabase";
 - Gemini の上限はプロジェクト全体（1分・1日の回数）。AI Studio の Rate limits で、今の数字を確かめておく。上限を超えても、決まった文になるだけで画面は壊れない
 
 ### 発表のあとに（お試しのデータをまとめて消す）
-1. Supabase の Authentication → Sign In / Providers で、**匿名ログイン（Allow anonymous sign-ins）をオフにする**（新しいお試しの人が増えないように）
-2. SQL Editor で、消す前に数える（日付は、お試しを始めた日より前にする）
+発表のあとに、上から順にそのまま使えます。SQL は Supabase のダッシュボードの **SQL Editor** で動かします（入口（プーラー）を通らないので、つながらないときでも使える）。
 
-   ```sql
-   select count(*) from auth.users
-   where is_anonymous is true and created_at >= '2026-12-01';
-   ```
+**0. 新しいお試しの人が増えないようにする**
 
-3. 消す（お試しの人の収入・予定・支出などは、`on delete cascade` でいっしょに消える）
+Authentication → Sign In / Providers で、**匿名ログイン（Allow anonymous sign-ins）をオフにする**。
 
-   ```sql
-   delete from auth.users
-   where is_anonymous is true and created_at >= '2026-12-01';
+**1. 数える（消す前）**
 
-   delete from trial_advice;
-   ```
+次の SQL を動かし、結果を**メモしておく**（スクショでもよい）。いちばん下の「Google でログインした人」の数は、消したあとに同じかを比べる。
 
-4. 確かめる（0件になっていること）
+```sql
+with trial as (select id from auth.users where is_anonymous is true)
+select 'お試しの人' as 表, count(*) as 件数 from trial
+union all select 'settings',        count(*) from settings        where user_id in (select id from trial)
+union all select 'incomes',         count(*) from incomes         where user_id in (select id from trial)
+union all select 'fixed_costs',     count(*) from fixed_costs     where user_id in (select id from trial)
+union all select 'categories',      count(*) from categories      where user_id in (select id from trial)
+union all select 'events',          count(*) from events          where user_id in (select id from trial)
+union all select 'expenses',        count(*) from expenses        where user_id in (select id from trial)
+union all select 'goals',           count(*) from goals           where user_id in (select id from trial)
+union all select 'google_tokens',   count(*) from google_tokens   where user_id in (select id from trial)
+union all select 'ai_advice',       count(*) from ai_advice       where user_id in (select id from trial)
+union all select 'commitments',     count(*) from commitments     where user_id in (select id from trial)
+union all select 'jobs',            count(*) from jobs            where user_id in (select id from trial)
+union all select 'ai_usage',        count(*) from ai_usage        where user_id in (select id from trial)
+union all select 'estimate_memory', count(*) from estimate_memory where user_id in (select id from trial)
+union all select 'trial_advice',    count(*) from trial_advice
+union all select '（消さない）Google でログインした人', count(*) from auth.users where is_anonymous is not true;
+```
 
-   ```sql
-   select count(*) from auth.users where is_anonymous is true;
-   select count(*) from trial_advice;
-   ```
+- 「お試しの人」が0件なら、消すものは無い（ここで終わり）
+- お試しの人は匿名ログイン（`is_anonymous is true`）なので、Google でログインした人とは分けて数えられる
 
-- `is_anonymous is true` の人だけを消すので、Google でログインした人のデータは消えない
+**2. 消す**
+
+```sql
+delete from auth.users where is_anonymous is true;
+delete from trial_advice;
+```
+
+- お試しの人を消すと、その人の settings・incomes・fixed_costs・categories・events・expenses・goals・google_tokens・ai_advice・commitments・jobs・ai_usage・estimate_memory は `on delete cascade` でいっしょに消える（どの表も `user_id` が `auth.users` を指していて、`on delete cascade` が付いている。0001〜0013 で確かめた）
+- `trial_advice` はお試しの人どうしで使い回すアドバイスで、人と結びついていないので、別に消す
+- 消したものは戻せない。1の数をメモしてから動かす
+
+**3. 確かめる（消したあと）**
+
+1と同じ SQL をもう一度動かす。
+
+- 「お試しの人」から `trial_advice` までが、**全部0件**になっていること
+- 「（消さない）Google でログインした人」が、**1でメモした数と同じ**であること（減っていたら、すぐに3人で相談する）
+
+**4. あと片付け**
+
+- 発表のあとにお試しを続けないなら、匿名ログインはオフのままにする。ログイン画面の「お試しで使ってみる」を押すと、「お試しを始められませんでした。もう一度お試しください」と出る（ボタンは残る）
+- 続けるなら、匿名ログインをオンに戻す
 
 ## 動作確認ページ
 

@@ -5,13 +5,6 @@ import {
   buildScreenshotPrompt,
   type ScreenshotResponse,
 } from "./prompts";
-import {
-  SCREENSHOT_PROMPT_VERSION as LEGACY_SCREENSHOT_PROMPT_VERSION,
-  SCREENSHOT_SYSTEM as LEGACY_SCREENSHOT_SYSTEM,
-  SCREENSHOT_SCHEMA as LEGACY_SCREENSHOT_SCHEMA,
-  buildScreenshotPrompt as legacyBuildScreenshotPrompt,
-  type ScreenshotResponse as LegacyScreenshotResponse,
-} from "./screenshotPrompt";
 
 import {
   ESTIMATE_SCHEMA,
@@ -542,21 +535,11 @@ describe("スクショ読み取りのプロンプト", () => {
     expect(ESTIMATE_PROMPT_VERSION).toBe(1);
   });
 
-  it("新旧の場所から未検証の応答型をimportできる", () => {
-    const response: LegacyScreenshotResponse = {
+  it("未検証の応答型を受け取れる", () => {
+    const response: ScreenshotResponse = {
       items: [{ title: 123, date: null, startTime: {}, endTime: false, endDate: ["未検証"] }],
     };
-    const current: ScreenshotResponse = response;
-    const legacy: LegacyScreenshotResponse = current;
-    expect(legacy).toBe(response);
-    expect(current.items).toHaveLength(1);
-  });
-
-  it("古い場所からも同じ関数・定数・スキーマを参照できる", () => {
-    expect(legacyBuildScreenshotPrompt).toBe(buildScreenshotPrompt);
-    expect(LEGACY_SCREENSHOT_SYSTEM).toBe(SCREENSHOT_SYSTEM);
-    expect(LEGACY_SCREENSHOT_SCHEMA).toBe(SCREENSHOT_SCHEMA);
-    expect(LEGACY_SCREENSHOT_PROMPT_VERSION).toBe(SCREENSHOT_PROMPT_VERSION);
+    expect(response.items).toHaveLength(1);
   });
 
   it("画像にない内容を足さず、判読不能を空とする役割を維持する", () => {

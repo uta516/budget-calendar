@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildScreenshotPrompt, SCREENSHOT_PROMPT_VERSION, SCREENSHOT_SCHEMA } from "./screenshotPrompt";
+import { buildScreenshotPrompt, SCREENSHOT_PROMPT_VERSION, SCREENSHOT_SCHEMA } from "./prompts";
 
 describe("buildScreenshotPrompt（スクショを読むときの指示）", () => {
   const prompt = buildScreenshotPrompt("2026-12-07");

@@ -7,13 +7,13 @@ import type { DataClient } from "@/lib/supabase/helpers";
 import { currentMonth, monthDateRange, toJstDate } from "@/lib/supabase/month";
 import { getPlan } from "@/lib/supabase/settings";
 import { generateJson } from "./gemini";
-// 仮の指示（計算担当が prompts.ts に移したら、ここの import を変える）
+// AI への指示は計算担当の prompts.ts（#61）
 import {
   buildScreenshotPrompt,
   SCREENSHOT_SCHEMA,
   SCREENSHOT_SYSTEM,
   type ScreenshotResponse,
-} from "./screenshotPrompt";
+} from "./prompts";
 import { parseScreenshotAnswer, type ScreenshotParseResult } from "./screenshotResult";
 import {
   screenshotAccess,
