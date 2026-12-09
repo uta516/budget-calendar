@@ -166,63 +166,74 @@ export default function RecordPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col bg-zinc-100">
-      <main className="mx-auto w-full max-w-md flex-1 space-y-4 px-4 pb-8 pt-5">
-        <RecordHeader date={date} />
+    // 画面の高さ（下のタブの分を除く）に収め、上の部分だけをスクロールさせる。
+    // 金額・数字のボタン・保存のボタンは下にまとめて、いつも見えるようにする（#109）
+    <div className="flex h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] flex-col bg-zinc-100">
+      {/* 上の部分：どの予定で使った？・日付・メモ・カテゴリ */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <main className="mx-auto w-full max-w-md space-y-4 px-4 pb-4 pt-5">
+          <RecordHeader date={date} />
 
-        {/* 件数は、まとめの「記録していない過ぎた予定」（タブの印と同じ数。#96） */}
-        <MissedBanner count={home?.estimatedSpent.count ?? 0} />
-        <AmountDisplay amount={amount} previews={previews} />
+          {/* 件数は、まとめの「記録していない過ぎた予定」（タブの印と同じ数。#96） */}
+          <MissedBanner count={home?.estimatedSpent.count ?? 0} />
 
-        {loadError ? (
-          <p className="rounded-2xl bg-red-50 p-3 text-sm text-red-700" role="alert">
-            {loadError}
-          </p>
-        ) : categories.length === 0 ? (
-          <p className="text-center text-sm text-zinc-500">カテゴリを読み込み中…</p>
-        ) : (
-          <CategoryPicker
-            categories={categories}
-            selectedId={categoryId}
-            onSelect={(id) => {
-              setCategoryId(id);
-              setWarning(null);
-            }}
+          <EventPicker events={events} selectedId={eventId} onSelect={selectEvent} />
+
+          <DateMemoFields
+            date={date}
+            maxDate={today}
+            memo={memo}
+            onDateChange={(d) => setDate(d || today)}
+            onMemoChange={setMemo}
           />
-        )}
 
-        <EventPicker events={events} selectedId={eventId} onSelect={selectEvent} />
+          {loadError ? (
+            <p className="rounded-2xl bg-red-50 p-3 text-sm text-red-700" role="alert">
+              {loadError}
+            </p>
+          ) : categories.length === 0 ? (
+            <p className="text-center text-sm text-zinc-500">カテゴリを読み込み中…</p>
+          ) : (
+            <CategoryPicker
+              categories={categories}
+              selectedId={categoryId}
+              onSelect={(id) => {
+                setCategoryId(id);
+                setWarning(null);
+              }}
+            />
+          )}
+        </main>
+      </div>
 
-        <DateMemoFields
-          date={date}
-          maxDate={today}
-          memo={memo}
-          onDateChange={(d) => setDate(d || today)}
-          onMemoChange={setMemo}
-        />
+      {/* 下のまとまり：金額（残りの見込みも）・数字のボタン・保存のボタン。下のタブの上に固定 */}
+      <div className="shrink-0 border-t border-zinc-200 bg-zinc-100 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+        <div className="mx-auto w-full max-w-md space-y-2 px-4 py-2">
+          <AmountDisplay amount={amount} previews={previews} />
 
-        <NumberPad onDigit={addDigits} onDelete={deleteDigit} />
+          <NumberPad onDigit={addDigits} onDelete={deleteDigit} />
 
-        {warning && (
-          <p className="rounded-2xl bg-orange-50 p-3 text-sm font-bold text-orange-700" role="alert">
-            {warning}
-          </p>
-        )}
-        {saveError && (
-          <p className="rounded-2xl bg-red-50 p-3 text-sm text-red-700" role="alert">
-            {saveError}
-          </p>
-        )}
+          {warning && (
+            <p className="rounded-xl bg-orange-50 px-3 py-2 text-sm font-bold text-orange-700" role="alert">
+              {warning}
+            </p>
+          )}
+          {saveError && (
+            <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+              {saveError}
+            </p>
+          )}
 
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving}
-          className="h-14 w-full rounded-2xl bg-teal-700 text-lg font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-50"
-        >
-          {saving ? "記録中…" : "記録する"}
-        </button>
-      </main>
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving}
+            className="h-12 w-full rounded-2xl bg-teal-700 text-lg font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-50"
+          >
+            {saving ? "記録中…" : "記録する"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
